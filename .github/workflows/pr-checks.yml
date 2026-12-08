@@ -1,0 +1,102 @@
+name: PR checks
+
+# Run on draft updates too. Reviewers can see results before marking ready,
+# and documentation-only PRs still receive the same final check.
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  BASE: ${{ github.event.pull_request.base.sha }}
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      count: ${{ steps.plan.outputs.count }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - id: plan
+        run: python3 tool/pr_checks.py plan
+
+  coverage:
+    needs: plan
+    if: needs.plan.outputs.count != '0'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: stable
+      - run: dart pub get
+      - run: dart test --coverage=coverage
+      - run: |
+          dart run coverage:format_coverage --lcov --in=coverage --out=coverage/lcov.info \
+            --report-on=lib --packages=.dart_tool/package_config.json
+          python3 tool/pr_checks.py coverage coverage/lcov.info
+
+  mutation:
+    needs: plan
+    if: needs.plan.outputs.count != '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: stable
+      - run: dart pub get
+      - env:
+          SHARD: ${{ matrix.shard }}
+        run: python3 tool/pr_checks.py mutation "$SHARD" "$RUNNER_TEMP/mutation.json"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: mutation-${{ matrix.shard }}
+          path: ${{ runner.temp }}/mutation.json
+          if-no-files-found: error
+
+  gate:
+    name: PR quality gate
+    needs: [plan, coverage, mutation]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every planned check
+        env:
+          PLAN: ${{ needs.plan.result }}
+          COUNT: ${{ needs.plan.outputs.count }}
+          COVERAGE: ${{ needs.coverage.result }}
+          MUTATION: ${{ needs.mutation.result }}
+        run: |
+          echo "plan=$PLAN count=$COUNT coverage=$COVERAGE mutation=$MUTATION"
+          [[ "$PLAN" == success ]]
+          if [[ "$COUNT" == 0 ]]; then
+            [[ "$COVERAGE" == skipped && "$MUTATION" == skipped ]]
+          else
+            [[ "$COUNT" =~ ^[1-9][0-9]*$ && "$COVERAGE" == success && "$MUTATION" == success ]]
+          fi
