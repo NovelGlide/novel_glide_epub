@@ -102,6 +102,36 @@ List<String> _labelTexts(List<EpubNavigationLabel> labels) =>
 
 void main() {
   group('NavigationReader EPUB2 NCX branch', () {
+    test('chapters resolve encoded and parent links from the NCX directory',
+        () async {
+      final Uint8List bytes = buildEpubArchive(
+        opfPath: 'content.opf',
+        textEntries: <String, String>{
+          'content.opf': _opfEpub2
+              .replaceFirst('toc.ncx', 'xhtml/toc.ncx')
+              .replaceFirst('chapter1.xhtml', 'xhtml/chapter one.xhtml'),
+          'xhtml/toc.ncx': _ncxWithEveryNavigationElement
+              .replaceAll('chapter1.xhtml', 'chapter%20one.xhtml')
+              .replaceAll('chapter2.xhtml', '../chapter2.xhtml'),
+          'xhtml/chapter one.xhtml': seedXhtml('NGE-SEED-LOCAL'),
+          'chapter2.xhtml': seedXhtml('NGE-SEED-PARENT'),
+        },
+      );
+      final EpubBookRef book =
+          await const EpubReader().openBook(bytes, maxEntryBytes: null);
+      final List<EpubChapterRef> chapters = await book.getChapters();
+      expect(chapters, hasLength(2));
+      expect(chapters.first.contentFileName, 'xhtml/chapter one.xhtml');
+      expect(
+          await chapters.first.readHtmlContent(), contains('NGE-SEED-LOCAL'));
+      final EpubChapterRef nested = chapters.first.subChapters.single;
+      expect(nested.contentFileName, chapters.first.contentFileName);
+      expect(nested.anchor, 'sec-1-1');
+      expect(chapters.last.contentFileName, 'chapter2.xhtml');
+      expect(
+          await chapters.last.readHtmlContent(), contains('NGE-SEED-PARENT'));
+    });
+
     // TC-NCX-1 [Scenario/use-case]: a complete NCX produces every navigation
     // sub-structure in one open — head meta, docTitle, docAuthors, navMap.
     test(
