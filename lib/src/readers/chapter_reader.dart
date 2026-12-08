@@ -1,8 +1,14 @@
+import 'package:collection/collection.dart' show IterableExtension;
+import 'package:path/path.dart' as path;
+
 import '../epub_exception.dart';
 import '../ref_entities/epub_book_ref.dart';
 import '../ref_entities/epub_chapter_ref.dart';
 import '../ref_entities/epub_text_content_file_ref.dart';
 import '../schema/navigation/epub_navigation_point.dart';
+import '../schema/opf/epub_manifest_item.dart';
+import '../schema/opf/epub_package.dart';
+import '../schema/opf/epub_version.dart';
 import '../utils/unmodifiable_iterable.dart';
 import '../utils/zip_path_resolver.dart';
 
@@ -10,11 +16,24 @@ class ChapterReader {
   const ChapterReader();
 
   List<EpubChapterRef> getChapters(EpubBookRef bookRef) {
-    return getChaptersImpl(bookRef, bookRef.schema.navigation.navMap.points);
+    final EpubPackage package = bookRef.schema.package;
+    String ncxDirectory = '';
+    if (package.version == EpubVersion.epub2) {
+      final String? tocId = package.spine.tableOfContents?.toLowerCase();
+      final EpubManifestItem? ncx = package.manifest.items.firstWhereOrNull(
+          (EpubManifestItem item) => item.id.toLowerCase() == tocId);
+      if (ncx != null) {
+        const ZipPathResolver resolver = ZipPathResolver();
+        ncxDirectory = resolver.getDirectoryPath(resolver.decodeHref(ncx.href));
+      }
+    }
+    return getChaptersImpl(
+        bookRef, bookRef.schema.navigation.navMap.points, ncxDirectory);
   }
 
   List<EpubChapterRef> getChaptersImpl(
-      EpubBookRef bookRef, List<EpubNavigationPoint> navigationPoints) {
+      EpubBookRef bookRef, List<EpubNavigationPoint> navigationPoints,
+      [String ncxDirectory = '']) {
     final List<EpubChapterRef> result = <EpubChapterRef>[];
     for (EpubNavigationPoint navigationPoint in navigationPoints) {
       // A navigation point with no content source points nowhere, so it is
@@ -23,21 +42,28 @@ class ChapterReader {
       if (source == null) {
         continue;
       }
-      result.add(_readChapterRef(bookRef, navigationPoint, source));
+      result
+          .add(_readChapterRef(bookRef, navigationPoint, source, ncxDirectory));
     }
     return result;
   }
 
-  EpubChapterRef _readChapterRef(EpubBookRef bookRef,
-      EpubNavigationPoint navigationPoint, String contentSource) {
+  EpubChapterRef _readChapterRef(
+      EpubBookRef bookRef,
+      EpubNavigationPoint navigationPoint,
+      String contentSource,
+      String ncxDirectory) {
     final int anchorCharIndex = contentSource.indexOf('#');
     // The content maps are keyed by decoded name, so the link is decoded too:
     // a navigation may escape a name the manifest writes raw, or the other
     // way round.
-    final String contentFileName = const ZipPathResolver().decodeHref(
+    final String fileName = const ZipPathResolver().decodeHref(
         anchorCharIndex == -1
             ? contentSource
             : contentSource.substring(0, anchorCharIndex));
+    final String contentFileName = ncxDirectory.isEmpty
+        ? fileName
+        : path.posix.normalize(path.posix.join(ncxDirectory, fileName));
     final String? anchor = anchorCharIndex == -1
         ? null
         : contentSource.substring(anchorCharIndex + 1);
@@ -56,9 +82,9 @@ class ChapterReader {
       title: navigationPoint.navigationLabels.first.text,
       contentFileName: contentFileName,
       anchor: anchor,
-      subChapters:
-          getChaptersImpl(bookRef, navigationPoint.childNavigationPoints)
-              .toUnmodifiableList(),
+      subChapters: getChaptersImpl(
+              bookRef, navigationPoint.childNavigationPoints, ncxDirectory)
+          .toUnmodifiableList(),
       otherTextContentFileRefs: splitSiblings.values.toUnmodifiableList(),
       otherContentFileNames: splitSiblings.keys.toUnmodifiableList(),
     );
