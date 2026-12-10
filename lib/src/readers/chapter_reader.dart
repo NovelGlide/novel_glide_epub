@@ -61,19 +61,16 @@ class ChapterReader {
         anchorCharIndex == -1
             ? contentSource
             : contentSource.substring(0, anchorCharIndex));
-    final String contentFileName = ncxDirectory.isEmpty
+    final String linkedFileName = ncxDirectory.isEmpty
         ? fileName
         : path.posix.normalize(path.posix.join(ncxDirectory, fileName));
     final String? anchor = anchorCharIndex == -1
         ? null
         : contentSource.substring(anchorCharIndex + 1);
 
-    final EpubTextContentFileRef? contentFileRef =
-        bookRef.content.html[contentFileName];
-    if (contentFileRef == null) {
-      throw EpubUnresolvedReferenceException(
-          'Incorrect EPUB manifest: item with href = "$contentFileName" is missing.');
-    }
+    final EpubTextContentFileRef contentFileRef =
+        _documentOf(bookRef, linkedFileName);
+    final String contentFileName = contentFileRef.fileName;
 
     final Map<String, EpubTextContentFileRef> splitSiblings =
         _splitSiblingsOf(bookRef, contentFileName);
@@ -88,6 +85,56 @@ class ChapterReader {
       otherTextContentFileRefs: splitSiblings.values.toUnmodifiableList(),
       otherContentFileNames: splitSiblings.keys.toUnmodifiableList(),
     );
+  }
+
+  /// The XHTML document a link to [linkedFileName] opens.
+  ///
+  /// That is the file itself when the manifest declares it as XHTML. A manga
+  /// or other fixed-layout book may instead link each page's image, which the
+  /// spec lets a spine do when the manifest gives the image an XHTML
+  /// `fallback`; the document a reader shows for the link is that fallback,
+  /// or the first XHTML on its own chain of fallbacks.
+  EpubTextContentFileRef _documentOf(
+      EpubBookRef bookRef, String linkedFileName) {
+    final EpubTextContentFileRef? document =
+        bookRef.content.html[linkedFileName];
+    if (document != null) {
+      return document;
+    }
+    final EpubManifestItem? item = bookRef.schema.package.manifest.items
+        .firstWhereOrNull((EpubManifestItem candidate) =>
+            const ZipPathResolver().decodeHref(candidate.href) ==
+            linkedFileName);
+    if (item == null) {
+      throw EpubUnresolvedReferenceException(
+          'Incorrect EPUB manifest: item with href = "$linkedFileName" is missing.');
+    }
+    final EpubTextContentFileRef? fallback =
+        _fallbackDocumentOf(bookRef, item, <String>{});
+    if (fallback == null) {
+      throw EpubUnresolvedReferenceException(
+          'Incorrect EPUB manifest: item with href = "$linkedFileName" has no XHTML document to show.');
+    }
+    return fallback;
+  }
+
+  /// The first XHTML document on [item]'s chain of fallbacks, or null when
+  /// the chain ends without one. [visited] holds the ids already on the chain,
+  /// so a ring of fallbacks ends too.
+  EpubTextContentFileRef? _fallbackDocumentOf(
+      EpubBookRef bookRef, EpubManifestItem item, Set<String> visited) {
+    final String? fallbackId = item.fallback;
+    if (fallbackId == null || !visited.add(item.id)) {
+      return null;
+    }
+    final EpubManifestItem? fallback = bookRef.schema.package.manifest.items
+        .firstWhereOrNull((EpubManifestItem other) => other.id == fallbackId);
+    if (fallback == null) {
+      return null;
+    }
+    return bookRef
+            .content.html[const ZipPathResolver().decodeHref(fallback.href)] ??
+        _fallbackDocumentOf(bookRef, fallback, visited);
   }
 
   /// Some producers cut one source document into `_split_`-suffixed siblings.

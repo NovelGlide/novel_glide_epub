@@ -13,6 +13,10 @@ class EpubChapter extends Equatable {
   final String title;
 
   /// The decoded file name, a key of `EpubContent.html`.
+  ///
+  /// When the navigation links to an item that is not XHTML, a page image in
+  /// a manga say, this is the name of the XHTML document the manifest gives
+  /// that item as its fallback, not of the item the link names.
   final String contentFileName;
 
   /// The fragment after `#` in the navigation's link; null when it has none.
