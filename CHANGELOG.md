@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.3.2
+
+- Resolve EPUB 2 chapter links relative to the directory of the NCX file, as
+  the spec defines them, so a book whose NCX sits in a subfolder finds its
+  chapters.
+- Open books whose navigation links an item that is not XHTML. A link to an
+  image page with an XHTML `fallback`, to an SVG page, or to an EPUB 2 DTBook
+  or OEB 1 document is read from the first content document on that item's
+  chain of fallbacks, where the whole book used to fail to parse.
+  `EpubChapterRef.contentFileName` keeps the name the link gave. A link with
+  no content document to show still raises `EpubUnresolvedReferenceException`.
+- Ignore the white space around manifest `id` and `fallback` values and
+  spine `toc` and `idref` values, which the spec reads as `ID` and `IDREF`.
+
 ## 0.3.1
 
 - Recognize EPUB 3 navigation documents when `nav` appears alongside other
