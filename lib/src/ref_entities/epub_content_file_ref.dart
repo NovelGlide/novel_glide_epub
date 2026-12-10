@@ -90,7 +90,7 @@ abstract class EpubContentFileRef extends Equatable {
   /// A content document the manifest types as binary, an SVG page, is an
   /// image of the book yet a document too; this is what lets it be read as
   /// the text it is.
-  EpubTextContentFileRef asTextFile() => EpubTextContentFileRef(
+  EpubTextContentFileRef toTextFile() => EpubTextContentFileRef(
         epubArchive: _epubArchive,
         contentDirectoryPath: _contentDirectoryPath,
         fileName: fileName,

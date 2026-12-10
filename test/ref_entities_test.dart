@@ -595,7 +595,7 @@ void main() {
       expect(await image.readContent(), equals(seedPngBytes()));
     });
 
-    // TC-REF-31 [Scenario/use-case]: `asTextFile` gives the same entry as a
+    // TC-REF-31 [Scenario/use-case]: `toTextFile` gives the same entry as a
     // text ref, so a file the manifest types as binary (an SVG page) can be
     // read as the text it is. The view is equal to a ref made so, keeps the
     // fields, and reads what the original's bytes decode to.
@@ -614,13 +614,13 @@ void main() {
       final EpubTextContentFileRef stylesheet =
           bookRef.content.css['style.css']!;
 
-      final EpubTextContentFileRef view = stylesheet.asTextFile();
+      final EpubTextContentFileRef view = stylesheet.toTextFile();
 
       expect(view, equals(stylesheet));
       expect(view, isA<EpubTextContentFileRef>());
       expect(await view.readContentAsText(), 'body { color: #000; }');
 
-      final EpubTextContentFileRef fromBytes = style.asTextFile();
+      final EpubTextContentFileRef fromBytes = style.toTextFile();
       expect(fromBytes, isA<EpubTextContentFileRef>());
       expect(fromBytes.fileName, 'style.css');
       expect(fromBytes.contentType, EpubContentType.css);

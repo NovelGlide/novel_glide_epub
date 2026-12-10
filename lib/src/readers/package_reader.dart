@@ -67,14 +67,14 @@ class PackageReader {
     final Map<String, String> attributes =
         _attributes.readAll(manifestItemNode);
     return EpubManifestItem(
-      id: _requireManifestItemValue(_idValue(attributes['id']), 'item ID'),
+      id: _requireManifestItemValue(_trimId(attributes['id']), 'item ID'),
       href: _requireManifestItemValue(attributes['href'], 'item href'),
       mediaType: _requireManifestItemValue(
           attributes['media-type'], 'item media type'),
       mediaOverlay: attributes['media-overlay'],
       requiredNamespace: attributes['required-namespace'],
       requiredModules: attributes['required-modules'],
-      fallback: _idValue(attributes['fallback']),
+      fallback: _trimId(attributes['fallback']),
       fallbackStyle: attributes['fallback-style'],
       properties: attributes['properties'],
     );
@@ -85,7 +85,7 @@ class PackageReader {
   /// `id="ncx "` and `toc="ncx"` name the same item. Trimming where the
   /// package is read keeps every later comparison, here and in the caller,
   /// an exact one.
-  String? _idValue(String? value) => value?.trim();
+  String? _trimId(String? value) => value?.trim();
 
   String _requireManifestItemValue(String? value, String description) {
     if (value == null || value.isEmpty) {
@@ -258,7 +258,7 @@ class PackageReader {
     final String? pageProgression =
         spineNode.getAttribute('page-progression-direction');
     return EpubSpine(
-      tableOfContents: _idValue(spineNode.getAttribute('toc')),
+      tableOfContents: _trimId(spineNode.getAttribute('toc')),
       ltr: (pageProgression == null) || pageProgression.toLowerCase() == 'ltr',
       items: _childrenNamed(spineNode, 'itemref')
           .map(_readSpineItemRef)
@@ -267,8 +267,7 @@ class PackageReader {
   }
 
   EpubSpineItemRef _readSpineItemRef(XmlElement spineItemNode) {
-    final String? idRefAttribute =
-        _idValue(spineItemNode.getAttribute('idref'));
+    final String? idRefAttribute = _trimId(spineItemNode.getAttribute('idref'));
     if (idRefAttribute == null || idRefAttribute.isEmpty) {
       throw const EpubMissingValueException(
           'Incorrect EPUB spine: item ID ref is missing');

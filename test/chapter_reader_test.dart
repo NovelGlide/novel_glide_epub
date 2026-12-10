@@ -109,13 +109,15 @@ Uint8List _buildEpub3Book({
     );
 
 /// A manifest `<item>`.
-String _item(String id, String href, String mediaType, {String? fallback}) =>
+String _buildManifestItem(String id, String href, String mediaType,
+        {String? fallback}) =>
     '<item id="$id" href="$href" media-type="$mediaType"'
     '${fallback == null ? '' : ' fallback="$fallback"'}/>';
 
 /// What a book that links its pages as images is made of: the XHTML a reader
 /// shows for page 1 (the fallback the images name), and the images.
-final String _pageXhtmlItem = _item('x01', 'xhtml/01.xhtml', _xhtmlType);
+final String _pageXhtmlItem =
+    _buildManifestItem('x01', 'xhtml/01.xhtml', _xhtmlType);
 const String _xhtmlType = 'application/xhtml+xml';
 
 /// `第一頁` percent-encoded, the way a URL-minded producer writes it.
@@ -147,7 +149,7 @@ const Map<String, List<int>> _pageImages = <String, List<int>>{
 };
 
 /// The NCX entry for page [index] + 1, linking [src].
-String _pageNavPoint(int index, String src) =>
+String _buildPageNavPoint(int index, String src) =>
     '<navPoint id="np-$index" playOrder="${index + 1}">'
     '<navLabel><text>NGE-SEED Page ${index + 1}</text></navLabel>'
     '<content src="$src"/>'
@@ -165,13 +167,14 @@ Uint8List _buildImagePagesEpub2Book({
       opfPath: 'OPS/package.opf',
       textEntries: <String, String>{
         'OPS/package.opf': _opf(
-          manifestItems:
-              _item('ncx', 'xhtml/toc.ncx', 'application/x-dtbncx+xml') +
-                  pageItems,
+          manifestItems: _buildManifestItem(
+                  'ncx', 'xhtml/toc.ncx', 'application/x-dtbncx+xml') +
+              pageItems,
           spineItems: '<itemref idref="p01"/>',
         ),
         'OPS/xhtml/toc.ncx': _ncx(<String>[
-          for (int i = 0; i < ncxSrcs.length; i++) _pageNavPoint(i, ncxSrcs[i]),
+          for (int i = 0; i < ncxSrcs.length; i++)
+            _buildPageNavPoint(i, ncxSrcs[i]),
         ].join()),
         ..._pageDocuments,
       },
@@ -531,9 +534,9 @@ void main() {
         'to the image\'s XHTML fallback', () async {
       final EpubBookRef bookRef = await const EpubReader().openBook(
         _buildImagePagesEpub2Book(
-          pageItems:
-              _item('p01', 'images/01.jpg', 'image/jpeg', fallback: 'x01') +
-                  _pageXhtmlItem,
+          pageItems: _buildManifestItem('p01', 'images/01.jpg', 'image/jpeg',
+                  fallback: 'x01') +
+              _pageXhtmlItem,
           ncxSrcs: <String>['../images/01.jpg#top'],
         ),
         maxEntryBytes: null,
@@ -558,9 +561,9 @@ void main() {
         'to the image\'s XHTML fallback', () async {
       final EpubBookRef bookRef = await const EpubReader().openBook(
         _buildImagePagesEpub3Book(
-          pageItems:
-              _item('p01', 'images/01.jpg', 'image/jpeg', fallback: 'x01') +
-                  _pageXhtmlItem,
+          pageItems: _buildManifestItem('p01', 'images/01.jpg', 'image/jpeg',
+                  fallback: 'x01') +
+              _pageXhtmlItem,
         ),
         maxEntryBytes: null,
       );
@@ -579,9 +582,10 @@ void main() {
         'the image\'s fallback chain', () async {
       final EpubBookRef bookRef = await const EpubReader().openBook(
         _buildImagePagesEpub2Book(
-          pageItems: _item('p01', 'images/01.jpg', 'image/jpeg',
+          pageItems: _buildManifestItem('p01', 'images/01.jpg', 'image/jpeg',
                   fallback: 'p01png') +
-              _item('p01png', 'images/01.png', 'image/png', fallback: 'x01') +
+              _buildManifestItem('p01png', 'images/01.png', 'image/png',
+                  fallback: 'x01') +
               _pageXhtmlItem,
         ),
         maxEntryBytes: null,
@@ -607,9 +611,10 @@ void main() {
           'find the image\'s fallback', () async {
         final EpubBookRef bookRef = await const EpubReader().openBook(
           _buildImagePagesEpub2Book(
-            pageItems: _item('p01', 'images/${row[0]}.jpg', 'image/jpeg',
+            pageItems: _buildManifestItem(
+                    'p01', 'images/${row[0]}.jpg', 'image/jpeg',
                     fallback: 'x01') +
-                _item('x01', 'xhtml/${row[0]}.xhtml', _xhtmlType),
+                _buildManifestItem('x01', 'xhtml/${row[0]}.xhtml', _xhtmlType),
             ncxSrcs: <String>['../images/${row[1]}.jpg'],
           ),
           maxEntryBytes: null,
@@ -635,10 +640,11 @@ void main() {
         'chapters, each named by its image', () async {
       final EpubBookRef bookRef = await const EpubReader().openBook(
         _buildImagePagesEpub2Book(
-          pageItems:
-              _item('p01', 'images/01.jpg', 'image/jpeg', fallback: 'x01') +
-                  _item('p02', 'images/02.jpg', 'image/jpeg', fallback: 'x01') +
-                  _pageXhtmlItem,
+          pageItems: _buildManifestItem('p01', 'images/01.jpg', 'image/jpeg',
+                  fallback: 'x01') +
+              _buildManifestItem('p02', 'images/02.jpg', 'image/jpeg',
+                  fallback: 'x01') +
+              _pageXhtmlItem,
           ncxSrcs: <String>['../images/01.jpg', '../images/02.jpg'],
         ),
         maxEntryBytes: null,
@@ -667,10 +673,10 @@ void main() {
         'its siblings', () async {
       final EpubBookRef bookRef = await const EpubReader().openBook(
         _buildImagePagesEpub2Book(
-          pageItems:
-              _item('p01', 'images/01.jpg', 'image/jpeg', fallback: 'x01') +
-                  _item('x01', 'xhtml/x_split_000.xhtml', _xhtmlType) +
-                  _item('x02', 'xhtml/x_split_001.xhtml', _xhtmlType),
+          pageItems: _buildManifestItem('p01', 'images/01.jpg', 'image/jpeg',
+                  fallback: 'x01') +
+              _buildManifestItem('x01', 'xhtml/x_split_000.xhtml', _xhtmlType) +
+              _buildManifestItem('x02', 'xhtml/x_split_001.xhtml', _xhtmlType),
         ),
         maxEntryBytes: null,
       );
@@ -695,7 +701,8 @@ void main() {
       test(
           'TC-CHR-16 [Regression]: an EPUB ${epub3 ? 3 : 2} link to an SVG '
           'page is a chapter of that page', () async {
-        final String items = _item('p01', 'images/01.svg', 'image/svg+xml');
+        final String items =
+            _buildManifestItem('p01', 'images/01.svg', 'image/svg+xml');
         final EpubBookRef bookRef = await const EpubReader().openBook(
           epub3
               ? _buildImagePagesEpub3Book(
@@ -723,9 +730,9 @@ void main() {
         'page reads that page', () async {
       final EpubBookRef bookRef = await const EpubReader().openBook(
         _buildImagePagesEpub2Book(
-          pageItems:
-              _item('p01', 'images/01.jpg', 'image/jpeg', fallback: 'p01svg') +
-                  _item('p01svg', 'images/01.svg', 'image/svg+xml'),
+          pageItems: _buildManifestItem('p01', 'images/01.jpg', 'image/jpeg',
+                  fallback: 'p01svg') +
+              _buildManifestItem('p01svg', 'images/01.svg', 'image/svg+xml'),
         ),
         maxEntryBytes: null,
       );
@@ -749,7 +756,7 @@ void main() {
           'document is a chapter of that file', () async {
         final EpubBookRef bookRef = await const EpubReader().openBook(
           _buildImagePagesEpub2Book(
-            pageItems: _item('p01', row[1], row[0]),
+            pageItems: _buildManifestItem('p01', row[1], row[0]),
             ncxSrcs: <String>[row[1].replaceFirst('xhtml/', '')],
           ),
           maxEntryBytes: null,
@@ -783,7 +790,7 @@ void main() {
                   'media-type="$_xhtmlType"/>',
               spineItems: '<itemref idref="ch1"/>',
             ),
-            'OEBPS/toc.ncx': _ncx(_pageNavPoint(0, _rawChapter)),
+            'OEBPS/toc.ncx': _ncx(_buildPageNavPoint(0, _rawChapter)),
             'OEBPS/$_rawChapter': seedXhtml('NGE-SEED-ID-SPACES-CH1'),
           },
         ),
@@ -805,9 +812,9 @@ void main() {
         'names the item', () async {
       final EpubBookRef bookRef = await const EpubReader().openBook(
         _buildImagePagesEpub2Book(
-          pageItems:
-              _item('p01', 'images/01.jpg', 'image/jpeg', fallback: 'x01 ') +
-                  _item(' x01', 'xhtml/01.xhtml', _xhtmlType),
+          pageItems: _buildManifestItem('p01', 'images/01.jpg', 'image/jpeg',
+                  fallback: 'x01 ') +
+              _buildManifestItem(' x01', 'xhtml/01.xhtml', _xhtmlType),
         ),
         maxEntryBytes: null,
       );
@@ -824,15 +831,18 @@ void main() {
     // image, or a ring of fallbacks — is refused, as a link to an undeclared
     // file is (TC-CHR-2), but not as "missing": the manifest does declare it.
     final Map<String, String> unusableFallbacks = <String, String>{
-      'no fallback': _item('p01', 'images/01.jpg', 'image/jpeg'),
-      'a fallback naming no item':
-          _item('p01', 'images/01.jpg', 'image/jpeg', fallback: 'nobody'),
-      'a chain ending on another image':
-          _item('p01', 'images/01.jpg', 'image/jpeg', fallback: 'p01png') +
-              _item('p01png', 'images/01.png', 'image/png'),
-      'a ring of fallbacks':
-          _item('p01', 'images/01.jpg', 'image/jpeg', fallback: 'p01png') +
-              _item('p01png', 'images/01.png', 'image/png', fallback: 'p01'),
+      'no fallback': _buildManifestItem('p01', 'images/01.jpg', 'image/jpeg'),
+      'a fallback naming no item': _buildManifestItem(
+          'p01', 'images/01.jpg', 'image/jpeg',
+          fallback: 'nobody'),
+      'a chain ending on another image': _buildManifestItem(
+              'p01', 'images/01.jpg', 'image/jpeg',
+              fallback: 'p01png') +
+          _buildManifestItem('p01png', 'images/01.png', 'image/png'),
+      'a ring of fallbacks': _buildManifestItem(
+              'p01', 'images/01.jpg', 'image/jpeg', fallback: 'p01png') +
+          _buildManifestItem('p01png', 'images/01.png', 'image/png',
+              fallback: 'p01'),
     };
     unusableFallbacks.forEach((String shape, String pageItems) {
       test(

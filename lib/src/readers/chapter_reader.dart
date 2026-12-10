@@ -71,7 +71,7 @@ class ChapterReader {
         : contentSource.substring(anchorCharIndex + 1);
 
     final EpubTextContentFileRef contentFileRef =
-        _documentOf(bookRef, contentFileName);
+        _resolveContentDocument(bookRef, contentFileName);
 
     final Map<String, EpubTextContentFileRef> splitSiblings =
         _splitSiblingsOf(bookRef, contentFileRef.fileName);
@@ -98,7 +98,7 @@ class ChapterReader {
   /// first content document on that item's chain of fallbacks. The chapter
   /// keeps the name the link gave, so it still names the item the book put in
   /// its spine.
-  EpubTextContentFileRef _documentOf(
+  EpubTextContentFileRef _resolveContentDocument(
       EpubBookRef bookRef, String contentFileName) {
     final EpubTextContentFileRef? xhtml = bookRef.content.html[contentFileName];
     if (xhtml != null) {
@@ -113,7 +113,7 @@ class ChapterReader {
           'Incorrect EPUB manifest: item with href = "$contentFileName" is missing.');
     }
     final EpubTextContentFileRef? document =
-        _contentDocumentFrom(bookRef, item, <String>{});
+        _findContentDocumentOnFallbackChain(bookRef, item, <String>{});
     if (document == null) {
       throw EpubUnresolvedReferenceException(
           'Incorrect EPUB manifest: item with href = "$contentFileName" has no content document to show.');
@@ -125,12 +125,12 @@ class ChapterReader {
   /// on its chain of fallbacks; null when the chain ends without one.
   /// [visited] holds the ids already on the chain, so a ring of fallbacks
   /// ends too.
-  EpubTextContentFileRef? _contentDocumentFrom(
+  EpubTextContentFileRef? _findContentDocumentOnFallbackChain(
       EpubBookRef bookRef, EpubManifestItem item, Set<String> visited) {
     final EpubContentFileRef? file =
         bookRef.content.allFiles[const ZipPathResolver().decodeHref(item.href)];
     if (file != null && _isContentDocument(file.contentType)) {
-      return file.asTextFile();
+      return file.toTextFile();
     }
     final String? fallbackId = item.fallback;
     if (fallbackId == null || !visited.add(item.id)) {
@@ -140,7 +140,7 @@ class ChapterReader {
         .firstWhereOrNull((EpubManifestItem other) => other.id == fallbackId);
     return fallback == null
         ? null
-        : _contentDocumentFrom(bookRef, fallback, visited);
+        : _findContentDocumentOnFallbackChain(bookRef, fallback, visited);
   }
 
   /// Whether a file of [type] is a content document, which a navigation may
