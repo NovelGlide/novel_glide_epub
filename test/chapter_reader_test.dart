@@ -764,6 +764,61 @@ void main() {
       });
     }
 
+    // TC-CHR-19 [Regression]: the shape of EPUBCheck's
+    // `opf-package-id-spaces-valid`, a conforming EPUB 2 book. The manifest
+    // writes `id="ncx "` and `id=" ch1"`, and the spine names `ncx` and `ch1`;
+    // XML ids ignore the white space around them, so the NCX is found and the
+    // chapter read. Before, the book was refused for having no TOC item.
+    test(
+        'TC-CHR-19 [Regression]: a manifest id with white space around it '
+        'still meets the spine\'s toc and idref', () async {
+      final EpubBookRef bookRef = await const EpubReader().openBook(
+        buildEpubArchive(
+          opfPath: 'OEBPS/content.opf',
+          textEntries: <String, String>{
+            'OEBPS/content.opf': _opf(
+              manifestItems: '<item id="ncx " href="toc.ncx" '
+                  'media-type="application/x-dtbncx+xml"/>'
+                  '<item id=" ch1" href="$_rawChapter" '
+                  'media-type="$_xhtmlType"/>',
+              spineItems: '<itemref idref="ch1"/>',
+            ),
+            'OEBPS/toc.ncx': _ncx(_pageNavPoint(0, _rawChapter)),
+            'OEBPS/$_rawChapter': seedXhtml('NGE-SEED-ID-SPACES-CH1'),
+          },
+        ),
+        maxEntryBytes: null,
+      );
+
+      final EpubChapterRef chapter = (await bookRef.getChapters()).single;
+
+      expect(chapter.title, 'NGE-SEED Page 1');
+      expect(chapter.contentFileName, _rawChapter);
+      expect(await chapter.readHtmlContent(), contains('ID-SPACES-CH1'));
+    });
+
+    // TC-CHR-20 [Regression]: the same rule for a `fallback`. The image names
+    // its XHTML as `x01 `, the manifest writes the item `id=" x01"`, and the
+    // chain still ends on the XHTML.
+    test(
+        'TC-CHR-20 [Regression]: a fallback with white space around it still '
+        'names the item', () async {
+      final EpubBookRef bookRef = await const EpubReader().openBook(
+        _buildImagePagesEpub2Book(
+          pageItems:
+              _item('p01', 'images/01.jpg', 'image/jpeg', fallback: 'x01 ') +
+                  _item(' x01', 'xhtml/01.xhtml', _xhtmlType),
+        ),
+        maxEntryBytes: null,
+      );
+
+      final EpubChapterRef chapter = (await bookRef.getChapters()).single;
+
+      expect(chapter.contentFileName, 'images/01.jpg');
+      expect(chapter.epubTextContentFileRef.fileName, 'xhtml/01.xhtml');
+      expect(await chapter.readHtmlContent(), contains('NGE-SEED-PAGE-1'));
+    });
+
     // TC-CHR-13 [Error guessing]: a link to a declared item that has no XHTML
     // to show — no fallback, one naming no item, one that ends on another
     // image, or a ring of fallbacks — is refused, as a link to an undeclared

@@ -134,6 +134,10 @@ void main() {
         'item ID is missing',
       ],
       <String>[
+        '<item id="  " href="c.xhtml" media-type="application/xhtml+xml"/>',
+        'item ID is missing',
+      ],
+      <String>[
         '<item id="ch1" media-type="application/xhtml+xml"/>',
         'item href is missing',
       ],
@@ -186,6 +190,28 @@ void main() {
       expect(item.properties, isNull);
       expect(manifest.items.last.href, 'a.css');
       expect(manifest.items.last.mediaType, 'text/css');
+    });
+
+    // TC-PKG-30 [Regression]: an `id` is an XML `ID` and a `fallback` an
+    // `IDREF`, so white space around either is not part of the name. EPUBCheck's
+    // `opf-package-id-spaces-valid` writes `id="ncx "` for the item its spine
+    // names `ncx`. The href stays exactly as written.
+    test(
+        'TC-PKG-30 [Regression]: the white space around a manifest id and '
+        'fallback is not part of the name', () {
+      final EpubManifest manifest = const PackageReader().readManifest(
+        _element('<manifest>'
+            '<item id="ncx " href="toc.ncx" '
+            'media-type="application/x-dtbncx+xml"/>'
+            '<item id=" ch1&#9;" href=" c.xhtml " '
+            'media-type="application/xhtml+xml" fallback="&#10;ch2 "/>'
+            '</manifest>'),
+      );
+
+      expect(manifest.items[0].id, 'ncx');
+      expect(manifest.items[1].id, 'ch1');
+      expect(manifest.items[1].fallback, 'ch2');
+      expect(manifest.items[1].href, ' c.xhtml ');
     });
   });
 
@@ -502,8 +528,29 @@ void main() {
       expect(spine.items[1].isLinear, isTrue);
     });
 
-    // TC-PKG-12 [Boundary value]: an itemref must carry a non-empty idref.
-    for (final String node in <String>['<itemref/>', '<itemref idref=""/>']) {
+    // TC-PKG-31 [Regression]: `toc` and `idref` are `IDREF`s, so the white
+    // space around them is not part of the name, as with a manifest id
+    // (TC-PKG-30).
+    test(
+        'TC-PKG-31 [Regression]: the white space around a spine toc and '
+        'idref is not part of the name', () {
+      final EpubSpine spine = const PackageReader().readSpine(
+        _element('<spine toc=" ncx&#9;">'
+            '<itemref idref="&#10;ch1 "/>'
+            '</spine>'),
+      );
+
+      expect(spine.tableOfContents, 'ncx');
+      expect(spine.items.single.idRef, 'ch1');
+    });
+
+    // TC-PKG-12 [Boundary value]: an itemref must carry a non-empty idref,
+    // and white space alone is empty.
+    for (final String node in <String>[
+      '<itemref/>',
+      '<itemref idref=""/>',
+      '<itemref idref="  "/>',
+    ]) {
       test('TC-PKG-12 [Boundary]: spine $node is rejected', () {
         expect(
           () =>
