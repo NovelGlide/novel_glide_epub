@@ -61,7 +61,7 @@ class ChapterReader {
         anchorCharIndex == -1
             ? contentSource
             : contentSource.substring(0, anchorCharIndex));
-    final String linkedFileName = ncxDirectory.isEmpty
+    final String contentFileName = ncxDirectory.isEmpty
         ? fileName
         : path.posix.normalize(path.posix.join(ncxDirectory, fileName));
     final String? anchor = anchorCharIndex == -1
@@ -69,11 +69,10 @@ class ChapterReader {
         : contentSource.substring(anchorCharIndex + 1);
 
     final EpubTextContentFileRef contentFileRef =
-        _documentOf(bookRef, linkedFileName);
-    final String contentFileName = contentFileRef.fileName;
+        _documentOf(bookRef, contentFileName);
 
     final Map<String, EpubTextContentFileRef> splitSiblings =
-        _splitSiblingsOf(bookRef, contentFileName);
+        _splitSiblingsOf(bookRef, contentFileRef.fileName);
     return EpubChapterRef(
       epubTextContentFileRef: contentFileRef,
       title: navigationPoint.navigationLabels.first.text,
@@ -87,33 +86,34 @@ class ChapterReader {
     );
   }
 
-  /// The XHTML document a link to [linkedFileName] opens.
+  /// The XHTML document that stands for a link to [contentFileName].
   ///
   /// That is the file itself when the manifest declares it as XHTML. A manga
   /// or other fixed-layout book may instead link each page's image, which the
   /// spec lets a spine do when the manifest gives the image an XHTML
-  /// `fallback`; the document a reader shows for the link is that fallback,
-  /// or the first XHTML on its own chain of fallbacks.
+  /// `fallback`; the document that stands for the link is that fallback, or
+  /// the first XHTML on its own chain of fallbacks. The chapter keeps the name
+  /// the link gave, so it still names the item the book put in its spine.
   EpubTextContentFileRef _documentOf(
-      EpubBookRef bookRef, String linkedFileName) {
+      EpubBookRef bookRef, String contentFileName) {
     final EpubTextContentFileRef? document =
-        bookRef.content.html[linkedFileName];
+        bookRef.content.html[contentFileName];
     if (document != null) {
       return document;
     }
     final EpubManifestItem? item = bookRef.schema.package.manifest.items
         .firstWhereOrNull((EpubManifestItem candidate) =>
             const ZipPathResolver().decodeHref(candidate.href) ==
-            linkedFileName);
+            contentFileName);
     if (item == null) {
       throw EpubUnresolvedReferenceException(
-          'Incorrect EPUB manifest: item with href = "$linkedFileName" is missing.');
+          'Incorrect EPUB manifest: item with href = "$contentFileName" is missing.');
     }
     final EpubTextContentFileRef? fallback =
         _fallbackDocumentOf(bookRef, item, <String>{});
     if (fallback == null) {
       throw EpubUnresolvedReferenceException(
-          'Incorrect EPUB manifest: item with href = "$linkedFileName" has no XHTML document to show.');
+          'Incorrect EPUB manifest: item with href = "$contentFileName" has no XHTML document to show.');
     }
     return fallback;
   }

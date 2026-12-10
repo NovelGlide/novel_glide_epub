@@ -127,21 +127,31 @@ const List<int> _pageImageBytes = <int>[0xFF, 0xD8, 0xFF, 0xD9];
 Map<String, String> get _pageDocuments => <String, String>{
       'OPS/xhtml/01.xhtml': seedXhtml('NGE-SEED-PAGE-1'),
       'OPS/xhtml/$_rawPage.xhtml': seedXhtml('NGE-SEED-PAGE-CJK'),
+      'OPS/xhtml/x_split_000.xhtml': seedXhtml('NGE-SEED-PAGE-SPLIT-000'),
+      'OPS/xhtml/x_split_001.xhtml': seedXhtml('NGE-SEED-PAGE-SPLIT-001'),
     };
 
 const Map<String, List<int>> _pageImages = <String, List<int>>{
   'OPS/images/01.jpg': _pageImageBytes,
+  'OPS/images/02.jpg': _pageImageBytes,
   'OPS/images/01.png': _pageImageBytes,
   'OPS/images/$_rawPage.jpg': _pageImageBytes,
 };
 
+/// The NCX entry for page [index] + 1, linking [src].
+String _pageNavPoint(int index, String src) =>
+    '<navPoint id="np-$index" playOrder="${index + 1}">'
+    '<navLabel><text>NGE-SEED Page ${index + 1}</text></navLabel>'
+    '<content src="$src"/>'
+    '</navPoint>';
+
 /// An EPUB 2 book shaped like a manga: the spine and the NCX, which sits in
-/// `OPS/xhtml`, name each page's image, `../images/01.jpg` as [ncxSrc] says,
-/// and the manifest gives every image an XHTML fallback. [pageItems] are the
-/// manifest items after the NCX's.
+/// `OPS/xhtml`, name each page's image, and the manifest gives every image
+/// an XHTML fallback. [pageItems] are the manifest items after the NCX's;
+/// the NCX has one entry for each of [ncxSrcs], as it writes the link.
 Uint8List _buildImagePagesEpub2Book({
   required String pageItems,
-  String ncxSrc = '../images/01.jpg',
+  List<String> ncxSrcs = const <String>['../images/01.jpg'],
 }) =>
     buildEpubArchive(
       opfPath: 'OPS/package.opf',
@@ -152,12 +162,9 @@ Uint8List _buildImagePagesEpub2Book({
                   pageItems,
           spineItems: '<itemref idref="p01"/>',
         ),
-        'OPS/xhtml/toc.ncx': _ncx(
-          '<navPoint id="np-1" playOrder="1">'
-          '<navLabel><text>NGE-SEED Page 1</text></navLabel>'
-          '<content src="$ncxSrc"/>'
-          '</navPoint>',
-        ),
+        'OPS/xhtml/toc.ncx': _ncx(<String>[
+          for (int i = 0; i < ncxSrcs.length; i++) _pageNavPoint(i, ncxSrcs[i]),
+        ].join()),
         ..._pageDocuments,
       },
       binaryEntries: _pageImages,
@@ -506,10 +513,11 @@ void main() {
 
     // TC-CHR-9 [Regression]: a manga's spine and navigation name each page's
     // image, not an XHTML file; the manifest gives the image an XHTML
-    // fallback, which is the document a reader shows for it. The chapter is
-    // that document — keyed and named as an `html` entry, as every chapter
-    // is — and the link's fragment is kept. Before, the link to the image
-    // refused the whole book as "missing", though the manifest declared it.
+    // fallback, which is the document that stands for it. The chapter keeps
+    // the name the link gave, the image the book put in its spine, and its
+    // text is the fallback's; the link's fragment is kept. Before, the link
+    // to the image refused the whole book as "missing", though the manifest
+    // declared it.
     test(
         'TC-CHR-9 [Regression]: an EPUB 2 NCX link to a page image resolves '
         'to the image\'s XHTML fallback', () async {
@@ -518,7 +526,7 @@ void main() {
           pageItems:
               _item('p01', 'images/01.jpg', 'image/jpeg', fallback: 'x01') +
                   _pageXhtmlItem,
-          ncxSrc: '../images/01.jpg#top',
+          ncxSrcs: <String>['../images/01.jpg#top'],
         ),
         maxEntryBytes: null,
       );
@@ -528,7 +536,7 @@ void main() {
       expect(bookRef.content.html.keys, <String>['xhtml/01.xhtml']);
       expect(bookRef.content.images.keys, <String>['images/01.jpg']);
       expect(chapter.title, 'NGE-SEED Page 1');
-      expect(chapter.contentFileName, 'xhtml/01.xhtml');
+      expect(chapter.contentFileName, 'images/01.jpg');
       expect(chapter.epubTextContentFileRef.fileName, 'xhtml/01.xhtml');
       expect(chapter.anchor, 'top');
       expect(chapter.otherContentFileNames, isEmpty);
@@ -552,7 +560,7 @@ void main() {
       final EpubChapterRef chapter = (await bookRef.getChapters()).single;
 
       expect(chapter.title, 'NGE-SEED Page 1');
-      expect(chapter.contentFileName, 'xhtml/01.xhtml');
+      expect(chapter.contentFileName, 'images/01.jpg');
       expect(await chapter.readHtmlContent(), contains('NGE-SEED-PAGE-1'));
     });
 
@@ -573,7 +581,8 @@ void main() {
 
       final EpubChapterRef chapter = (await bookRef.getChapters()).single;
 
-      expect(chapter.contentFileName, 'xhtml/01.xhtml');
+      expect(chapter.contentFileName, 'images/01.jpg');
+      expect(chapter.epubTextContentFileRef.fileName, 'xhtml/01.xhtml');
       expect(await chapter.readHtmlContent(), contains('NGE-SEED-PAGE-1'));
     });
 
@@ -593,17 +602,80 @@ void main() {
             pageItems: _item('p01', 'images/${row[0]}.jpg', 'image/jpeg',
                     fallback: 'x01') +
                 _item('x01', 'xhtml/${row[0]}.xhtml', _xhtmlType),
-            ncxSrc: '../images/${row[1]}.jpg',
+            ncxSrcs: <String>['../images/${row[1]}.jpg'],
           ),
           maxEntryBytes: null,
         );
 
         final EpubChapterRef chapter = (await bookRef.getChapters()).single;
 
-        expect(chapter.contentFileName, 'xhtml/$_rawPage.xhtml');
+        expect(chapter.contentFileName, 'images/$_rawPage.jpg');
+        expect(
+            chapter.epubTextContentFileRef.fileName, 'xhtml/$_rawPage.xhtml');
         expect(await chapter.readHtmlContent(), contains('NGE-SEED-PAGE-CJK'));
       });
     }
+
+    // TC-CHR-14 [Scenario/use-case]: the shape of IDPF's `haruko-jpeg`, a
+    // manga whose every page image names the SAME fallback document, a text
+    // transcript, and whose navigation links two of the images. The two
+    // chapters read that one document, yet stay two chapters, each named by
+    // the image it links: the name is how a caller finds the chapter's place
+    // in the spine, so it must not collapse into the shared fallback's.
+    test(
+        'TC-CHR-14 [Scenario]: images sharing one fallback stay distinct '
+        'chapters, each named by its image', () async {
+      final EpubBookRef bookRef = await const EpubReader().openBook(
+        _buildImagePagesEpub2Book(
+          pageItems:
+              _item('p01', 'images/01.jpg', 'image/jpeg', fallback: 'x01') +
+                  _item('p02', 'images/02.jpg', 'image/jpeg', fallback: 'x01') +
+                  _pageXhtmlItem,
+          ncxSrcs: <String>['../images/01.jpg', '../images/02.jpg'],
+        ),
+        maxEntryBytes: null,
+      );
+
+      final List<EpubChapterRef> chapters = await bookRef.getChapters();
+
+      expect(
+        chapters.map((EpubChapterRef chapter) => chapter.contentFileName),
+        <String>['images/01.jpg', 'images/02.jpg'],
+      );
+      expect(
+        chapters.map((EpubChapterRef chapter) =>
+            chapter.epubTextContentFileRef.fileName),
+        everyElement('xhtml/01.xhtml'),
+      );
+      expect(
+          await chapters.last.readHtmlContent(), contains('NGE-SEED-PAGE-1'));
+    });
+
+    // TC-CHR-15 [Scenario/use-case]: a fallback that is the first part of a
+    // `_split_` family brings its siblings, as a link to it directly would
+    // (TC-CHR-7); the chapter is still named by the image.
+    test(
+        'TC-CHR-15 [Scenario]: a fallback that opens a split family brings '
+        'its siblings', () async {
+      final EpubBookRef bookRef = await const EpubReader().openBook(
+        _buildImagePagesEpub2Book(
+          pageItems:
+              _item('p01', 'images/01.jpg', 'image/jpeg', fallback: 'x01') +
+                  _item('x01', 'xhtml/x_split_000.xhtml', _xhtmlType) +
+                  _item('x02', 'xhtml/x_split_001.xhtml', _xhtmlType),
+        ),
+        maxEntryBytes: null,
+      );
+
+      final EpubChapterRef chapter = (await bookRef.getChapters()).single;
+
+      expect(chapter.contentFileName, 'images/01.jpg');
+      expect(
+          chapter.otherContentFileNames, <String>['xhtml/x_split_001.xhtml']);
+      final String html = await chapter.readHtmlContent();
+      expect(html, contains('NGE-SEED-PAGE-SPLIT-000'));
+      expect(html, contains('NGE-SEED-PAGE-SPLIT-001'));
+    });
 
     // TC-CHR-13 [Error guessing]: a link to a declared item that has no XHTML
     // to show — no fallback, one naming no item, one that ends on another
