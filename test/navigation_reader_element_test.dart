@@ -27,7 +27,7 @@ import 'package:novel_glide_epub/src/schema/navigation/epub_navigation_target.da
 import 'package:test/test.dart';
 import 'package:xml/xml.dart';
 
-XmlElement _element(String xml) => XmlDocument.parse(xml).rootElement;
+XmlElement _parseElement(String xml) => XmlDocument.parse(xml).rootElement;
 
 Matcher _throwsMessageContaining(String fragment) => throwsA(
       isA<Exception>().having(
@@ -37,7 +37,7 @@ Matcher _throwsMessageContaining(String fragment) => throwsA(
       ),
     );
 
-List<String> _labelTexts(List<EpubNavigationLabel> labels) =>
+List<String> _readLabelTexts(List<EpubNavigationLabel> labels) =>
     labels.map((EpubNavigationLabel label) => label.text).toList();
 
 /// A `<navLabel>` with no `<text>`, and a `<content>` with no `src`: the two
@@ -67,7 +67,7 @@ void main() {
     test('TC-NAVU-1 [Scenario]: reads id and src from a content node', () {
       final EpubNavigationContent content = const NavigationReader()
           .readNavigationContent(
-              _element('<content id="c-1" src="chapter1.xhtml#a"/>'));
+              _parseElement('<content id="c-1" src="chapter1.xhtml#a"/>'));
 
       expect(content.id, 'c-1');
       expect(content.source, 'chapter1.xhtml#a');
@@ -83,7 +83,8 @@ void main() {
           'TC-NAVU-2 [Boundary]: content without a usable src is rejected '
           '($node)', () {
         expect(
-          () => const NavigationReader().readNavigationContent(_element(node)),
+          () => const NavigationReader()
+              .readNavigationContent(_parseElement(node)),
           _throwsMessageContaining(_sourceMissing),
         );
       });
@@ -95,7 +96,8 @@ void main() {
         'TC-NAVU-30 [Equivalence partitioning]: content without an id reads '
         'id null', () {
       final EpubNavigationContent content = const NavigationReader()
-          .readNavigationContent(_element('<content src="chapter1.xhtml"/>'));
+          .readNavigationContent(
+              _parseElement('<content src="chapter1.xhtml"/>'));
 
       expect(content.id, isNull);
       expect(content.source, 'chapter1.xhtml');
@@ -110,7 +112,7 @@ void main() {
         'children', () {
       final EpubNavigationHead head =
           const NavigationReader().readNavigationHead(
-        _element('<head>'
+        _parseElement('<head>'
             '<meta name="dtb:uid" content="NGE-SEED-UID" scheme="uuid"/>'
             '<notMeta name="ignored"/>'
             '<meta name="dtb:depth" content="2"/>'
@@ -133,7 +135,7 @@ void main() {
     test('TC-NAVU-4 [Error guessing]: meta without a name is rejected', () {
       expect(
         () => const NavigationReader().readNavigationHead(
-          _element('<head><meta content="NGE-SEED-UID"/></head>'),
+          _parseElement('<head><meta content="NGE-SEED-UID"/></head>'),
         ),
         _throwsMessageContaining('meta name is missing'),
       );
@@ -142,7 +144,7 @@ void main() {
     test('TC-NAVU-5 [Error guessing]: meta without content is rejected', () {
       expect(
         () => const NavigationReader().readNavigationHead(
-          _element('<head><meta name="dtb:uid"/></head>'),
+          _parseElement('<head><meta name="dtb:uid"/></head>'),
         ),
         _throwsMessageContaining('meta content is missing'),
       );
@@ -153,7 +155,7 @@ void main() {
     test('TC-NAVU-6 [Boundary]: meta with empty content is accepted', () {
       final EpubNavigationHead head =
           const NavigationReader().readNavigationHead(
-        _element('<head><meta name="dtb:depth" content=""/></head>'),
+        _parseElement('<head><meta name="dtb:depth" content=""/></head>'),
       );
 
       expect(head.metadata.single.name, 'dtb:depth');
@@ -166,7 +168,7 @@ void main() {
     test('TC-NAVU-31 [Boundary]: meta with an empty name is rejected', () {
       expect(
         () => const NavigationReader().readNavigationHead(
-          _element('<head><meta name="" content="NGE-SEED-UID"/></head>'),
+          _parseElement('<head><meta name="" content="NGE-SEED-UID"/></head>'),
         ),
         _throwsMessageContaining('meta name is missing'),
       );
@@ -176,7 +178,7 @@ void main() {
     // NCX requires one, but nothing downstream needs it.
     test('TC-NAVU-32 [Boundary]: a head with no meta reads empty metadata', () {
       final EpubNavigationHead head =
-          const NavigationReader().readNavigationHead(_element('<head/>'));
+          const NavigationReader().readNavigationHead(_parseElement('<head/>'));
 
       expect(head.metadata, isEmpty);
     });
@@ -188,7 +190,7 @@ void main() {
     test('TC-NAVU-7 [Scenario]: docTitle collects text children only', () {
       final EpubNavigationDocTitle title =
           const NavigationReader().readNavigationDocTitle(
-        _element('<docTitle><text>NGE-SEED A</text><img src="x"/>'
+        _parseElement('<docTitle><text>NGE-SEED A</text><img src="x"/>'
             '<text>NGE-SEED B</text></docTitle>'),
       );
 
@@ -198,7 +200,7 @@ void main() {
     test('TC-NAVU-8 [Scenario]: docAuthor collects text children only', () {
       final EpubNavigationDocAuthor author =
           const NavigationReader().readNavigationDocAuthor(
-        _element('<docAuthor><img src="x"/><text>NGE-SEED Author</text>'
+        _parseElement('<docAuthor><img src="x"/><text>NGE-SEED Author</text>'
             '</docAuthor>'),
       );
 
@@ -212,13 +214,13 @@ void main() {
         'empty', () {
       expect(
         const NavigationReader()
-            .readNavigationDocTitle(_element('<docTitle/>'))
+            .readNavigationDocTitle(_parseElement('<docTitle/>'))
             .titles,
         isEmpty,
       );
       expect(
         const NavigationReader()
-            .readNavigationDocAuthor(_element('<docAuthor/>'))
+            .readNavigationDocAuthor(_parseElement('<docAuthor/>'))
             .authors,
         isEmpty,
       );
@@ -230,7 +232,7 @@ void main() {
     test('TC-NAVU-9 [Scenario]: reads the label text element', () {
       final EpubNavigationLabel label =
           const NavigationReader().readNavigationLabel(
-        _element('<navLabel><text>NGE-SEED Label</text></navLabel>'),
+        _parseElement('<navLabel><text>NGE-SEED Label</text></navLabel>'),
       );
 
       expect(label.text, 'NGE-SEED Label');
@@ -242,7 +244,7 @@ void main() {
         'rejected', () {
       expect(
         () => const NavigationReader().readNavigationLabel(
-          _element('<navLabel><notText>x</notText></navLabel>'),
+          _parseElement('<navLabel><notText>x</notText></navLabel>'),
         ),
         _throwsMessageContaining(_labelMissing),
       );
@@ -253,7 +255,7 @@ void main() {
     test('TC-NAVU-11 [Scenario]: the V3 label reader trims the node text', () {
       final EpubNavigationLabel label =
           const NavigationReader().readNavigationLabelV3(
-        _element('<a href="chapter1.xhtml">  NGE-SEED V3 Label  </a>'),
+        _parseElement('<a href="chapter1.xhtml">  NGE-SEED V3 Label  </a>'),
       );
 
       expect(label.text, 'NGE-SEED V3 Label');
@@ -266,7 +268,7 @@ void main() {
         'the label', () {
       final EpubNavigationLabel label =
           const NavigationReader().readNavigationLabel(
-        _element('<navLabel><text>NGE-SEED First</text>'
+        _parseElement('<navLabel><text>NGE-SEED First</text>'
             '<text>NGE-SEED Second</text></navLabel>'),
       );
 
@@ -281,7 +283,8 @@ void main() {
         'is not the label text', () {
       expect(
         () => const NavigationReader().readNavigationLabel(
-          _element('<navLabel xmlns="http://www.daisy.org/z3986/2005/ncx/">'
+          _parseElement(
+              '<navLabel xmlns="http://www.daisy.org/z3986/2005/ncx/">'
               '<x:text xmlns:x="urn:nge-seed">NGE-SEED Foreign</x:text>'
               '</navLabel>'),
         ),
@@ -299,7 +302,7 @@ void main() {
     test('TC-NAVU-12 [Error guessing]: navPoint without an id is rejected', () {
       expect(
         () => const NavigationReader().readNavigationPoint(
-          _element('<navPoint>$label$content</navPoint>'),
+          _parseElement('<navPoint>$label$content</navPoint>'),
         ),
         _throwsMessageContaining('point ID is missing'),
       );
@@ -310,7 +313,7 @@ void main() {
         'rejected', () {
       expect(
         () => const NavigationReader().readNavigationPoint(
-          _element('<navPoint id="np-1">$content</navPoint>'),
+          _parseElement('<navPoint id="np-1">$content</navPoint>'),
         ),
         _throwsMessageContaining(
             'navigation point np-1 should contain at least one navigation '
@@ -322,7 +325,7 @@ void main() {
         () {
       expect(
         () => const NavigationReader().readNavigationPoint(
-          _element('<navPoint id="np-1">$label</navPoint>'),
+          _parseElement('<navPoint id="np-1">$label</navPoint>'),
         ),
         _throwsMessageContaining(
             'navigation point np-1 should contain content'),
@@ -333,7 +336,7 @@ void main() {
     test('TC-NAVU-15 [Boundary]: navPoint with an empty id is rejected', () {
       expect(
         () => const NavigationReader().readNavigationPoint(
-          _element('<navPoint id="">$label$content</navPoint>'),
+          _parseElement('<navPoint id="">$label$content</navPoint>'),
         ),
         _throwsMessageContaining('point ID is missing'),
       );
@@ -346,7 +349,7 @@ void main() {
         'navPoint', () {
       final EpubNavigationPoint point =
           const NavigationReader().readNavigationPoint(
-        _element('<navPoint id="np-1" class="chapter" playOrder="7">'
+        _parseElement('<navPoint id="np-1" class="chapter" playOrder="7">'
             '<navLabel><text>NGE-SEED One</text></navLabel>'
             '<navLabel><text>NGE-SEED Uno</text></navLabel>'
             '<content id="c-1" src="chapter1.xhtml"/>'
@@ -360,7 +363,7 @@ void main() {
       expect(point.id, 'np-1');
       expect(point.className, 'chapter');
       expect(point.playOrder, '7');
-      expect(_labelTexts(point.navigationLabels),
+      expect(_readLabelTexts(point.navigationLabels),
           <String>['NGE-SEED One', 'NGE-SEED Uno']);
       expect(point.content.id, 'c-1');
       expect(point.content.source, 'chapter1.xhtml');
@@ -369,7 +372,8 @@ void main() {
       expect(child.id, 'np-1-1');
       expect(child.className, isNull);
       expect(child.playOrder, '8');
-      expect(_labelTexts(child.navigationLabels), <String>['NGE-SEED One.One']);
+      expect(_readLabelTexts(child.navigationLabels),
+          <String>['NGE-SEED One.One']);
       expect(child.content.id, isNull);
       expect(child.content.source, 'chapter1.xhtml#s1');
       expect(child.childNavigationPoints, isEmpty);
@@ -381,13 +385,15 @@ void main() {
         'TC-NAVU-37 [Boundary]: navPoint without class or playOrder reads '
         'null and empty', () {
       final EpubNavigationPoint point = const NavigationReader()
-          .readNavigationPoint(_element('<navPoint id="np-1">$label$content'
-              '</navPoint>'));
+          .readNavigationPoint(
+              _parseElement('<navPoint id="np-1">$label$content'
+                  '</navPoint>'));
 
       expect(point.id, 'np-1');
       expect(point.className, isNull);
       expect(point.playOrder, '');
-      expect(_labelTexts(point.navigationLabels), <String>['NGE-SEED Point']);
+      expect(
+          _readLabelTexts(point.navigationLabels), <String>['NGE-SEED Point']);
       expect(point.content.source, 'chapter1.xhtml');
       expect(point.childNavigationPoints, isEmpty);
     });
@@ -399,7 +405,7 @@ void main() {
         'the point content', () {
       final EpubNavigationPoint point =
           const NavigationReader().readNavigationPoint(
-        _element('<navPoint id="np-1">$label'
+        _parseElement('<navPoint id="np-1">$label'
             '<content id="c-first" src="first.xhtml"/>'
             '<content id="c-last" src="last.xhtml"/>'
             '</navPoint>'),
@@ -424,7 +430,7 @@ void main() {
         () {
           expect(
             () => const NavigationReader().readNavigationPoint(
-              _element('<navPoint id="np-1">${order.key}</navPoint>'),
+              _parseElement('<navPoint id="np-1">${order.key}</navPoint>'),
             ),
             _throwsMessageContaining(order.value),
           );
@@ -439,7 +445,7 @@ void main() {
         'malformed child', () {
       expect(
         () => const NavigationReader().readNavigationPoint(
-          _element('<navPoint>$_malformedLabel</navPoint>'),
+          _parseElement('<navPoint>$_malformedLabel</navPoint>'),
         ),
         _throwsMessageContaining('point ID is missing'),
       );
@@ -452,7 +458,7 @@ void main() {
         'missing label first', () {
       expect(
         () => const NavigationReader()
-            .readNavigationPoint(_element('<navPoint id="np-1"/>')),
+            .readNavigationPoint(_parseElement('<navPoint id="np-1"/>')),
         _throwsMessageContaining('at least one navigation label'),
       );
     });
@@ -467,7 +473,7 @@ void main() {
         'anchor, and its nested ol', () {
       final EpubNavigationPoint point =
           const NavigationReader().readNavigationPointV3(
-        _element('<li id="li-1" class="nge-seed">'
+        _parseElement('<li id="li-1" class="nge-seed">'
             '<a id="a-1" href="chapter1.xhtml"> NGE-SEED One </a>'
             '<ol><li><a href="chapter1.xhtml#s1">NGE-SEED One.One</a></li>'
             '<li><span>NGE-SEED Heading</span></li></ol>'
@@ -478,7 +484,7 @@ void main() {
       expect(point.id, '');
       expect(point.className, isNull);
       expect(point.playOrder, '');
-      expect(_labelTexts(point.navigationLabels), <String>['NGE-SEED One']);
+      expect(_readLabelTexts(point.navigationLabels), <String>['NGE-SEED One']);
       expect(point.content.id, 'a-1');
       expect(point.content.source, 'OEBPS/chapter1.xhtml');
       expect(point.childNavigationPoints, hasLength(2));
@@ -487,7 +493,7 @@ void main() {
       expect(point.childNavigationPoints[0].content.source,
           'OEBPS/chapter1.xhtml#s1');
       expect(point.childNavigationPoints[1].content.source, isNull);
-      expect(_labelTexts(point.childNavigationPoints[1].navigationLabels),
+      expect(_readLabelTexts(point.childNavigationPoints[1].navigationLabels),
           <String>['NGE-SEED Heading']);
     });
 
@@ -498,12 +504,12 @@ void main() {
         'supplies the content', () {
       final EpubNavigationPoint point =
           const NavigationReader().readNavigationPointV3(
-        _element('<li><a href="chapter1.xhtml">NGE-SEED A</a>'
+        _parseElement('<li><a href="chapter1.xhtml">NGE-SEED A</a>'
             '<span id="s-1">NGE-SEED Span</span></li>'),
         '',
       );
 
-      expect(_labelTexts(point.navigationLabels),
+      expect(_readLabelTexts(point.navigationLabels),
           <String>['NGE-SEED A', 'NGE-SEED Span']);
       expect(point.content.id, 's-1');
       expect(point.content.source, isNull);
@@ -514,7 +520,7 @@ void main() {
     // TC-NAVU-16 [Scenario/use-case]: only `navPoint` children are walked.
     test('TC-NAVU-16 [Scenario]: navMap skips non-navPoint children', () {
       final EpubNavigationMap map = const NavigationReader().readNavigationMap(
-        _element('<navMap>'
+        _parseElement('<navMap>'
             '<pageTarget id="ignored"/>'
             '<navPoint id="np-1">'
             '<navLabel><text>NGE-SEED Point</text></navLabel>'
@@ -533,7 +539,7 @@ void main() {
         'TC-NAVU-44 [Equivalence partitioning]: navMap matches navPoint in '
         'any case', () {
       final EpubNavigationMap map = const NavigationReader().readNavigationMap(
-        _element('<navMap>'
+        _parseElement('<navMap>'
             '<NAVPOINT id="np-1">'
             '<navLabel><text>NGE-SEED Point</text></navLabel>'
             '<content src="chapter1.xhtml"/>'
@@ -548,7 +554,7 @@ void main() {
     test('TC-NAVU-45 [Boundary]: an empty navMap reads no points', () {
       expect(
         const NavigationReader()
-            .readNavigationMap(_element('<navMap/>'))
+            .readNavigationMap(_parseElement('<navMap/>'))
             .points,
         isEmpty,
       );
@@ -572,7 +578,7 @@ void main() {
         () {
           final EpubNavigationPageTarget target =
               const NavigationReader().readNavigationPageTarget(
-            _element('<pageTarget id="pt-1" value="1" type="${pair.key}" '
+            _parseElement('<pageTarget id="pt-1" value="1" type="${pair.key}" '
                 'class="pagenum" playOrder="2">$label'
                 '<content id="c-1" src="chapter1.xhtml#p1"/></pageTarget>'),
           );
@@ -582,7 +588,8 @@ void main() {
           expect(target.value, '1');
           expect(target.className, 'pagenum');
           expect(target.playOrder, '2');
-          expect(_labelTexts(target.navigationLabels), <String>['NGE-SEED 1']);
+          expect(
+              _readLabelTexts(target.navigationLabels), <String>['NGE-SEED 1']);
           expect(target.content.id, 'c-1');
           expect(target.content.source, 'chapter1.xhtml#p1');
         },
@@ -598,7 +605,7 @@ void main() {
         'rejected', () {
       expect(
         () => const NavigationReader().readNavigationPageTarget(
-          _element('<pageTarget id="pt-1" type="undefined">$label'
+          _parseElement('<pageTarget id="pt-1" type="undefined">$label'
               '</pageTarget>'),
         ),
         _throwsMessageContaining('page target type is missing'),
@@ -616,7 +623,7 @@ void main() {
           '"$typeAttribute" reads type undefined', () {
         final EpubNavigationPageTarget target =
             const NavigationReader().readNavigationPageTarget(
-          _element('<pageTarget id="pt-1"$typeAttribute>$label'
+          _parseElement('<pageTarget id="pt-1"$typeAttribute>$label'
               '</pageTarget>'),
         );
 
@@ -630,7 +637,7 @@ void main() {
         'rejected', () {
       expect(
         () => const NavigationReader().readNavigationPageTarget(
-          _element('<pageTarget id="pt-1" type="normal">'
+          _parseElement('<pageTarget id="pt-1" type="normal">'
               '<content src="chapter1.xhtml"/></pageTarget>'),
         ),
         _throwsMessageContaining(
@@ -647,14 +654,14 @@ void main() {
         'fallbacks', () {
       final EpubNavigationPageTarget target = const NavigationReader()
           .readNavigationPageTarget(
-              _element('<pageTarget type="normal">$label</pageTarget>'));
+              _parseElement('<pageTarget type="normal">$label</pageTarget>'));
 
       expect(target.id, '');
       expect(target.value, isNull);
       expect(target.type, EpubNavigationPageTargetType.normal);
       expect(target.className, isNull);
       expect(target.playOrder, '');
-      expect(_labelTexts(target.navigationLabels), <String>['NGE-SEED 1']);
+      expect(_readLabelTexts(target.navigationLabels), <String>['NGE-SEED 1']);
       expect(target.content.id, isNull);
       expect(target.content.source, isNull);
     });
@@ -666,7 +673,7 @@ void main() {
         'the page target content', () {
       final EpubNavigationPageTarget target =
           const NavigationReader().readNavigationPageTarget(
-        _element('<pageTarget id="pt-1" type="normal">$label'
+        _parseElement('<pageTarget id="pt-1" type="normal">$label'
             '<content src="first.xhtml"/><content src="last.xhtml"/>'
             '</pageTarget>'),
       );
@@ -688,7 +695,7 @@ void main() {
         () {
           expect(
             () => const NavigationReader().readNavigationPageTarget(
-              _element('<pageTarget id="pt-1" type="normal">${order.key}'
+              _parseElement('<pageTarget id="pt-1" type="normal">${order.key}'
                   '</pageTarget>'),
             ),
             _throwsMessageContaining(order.value),
@@ -704,7 +711,8 @@ void main() {
         'before a malformed child', () {
       expect(
         () => const NavigationReader().readNavigationPageTarget(
-          _element('<pageTarget id="pt-1" type="undefined">$_malformedLabel'
+          _parseElement(
+              '<pageTarget id="pt-1" type="undefined">$_malformedLabel'
               '</pageTarget>'),
         ),
         _throwsMessageContaining('page target type is missing'),
@@ -720,7 +728,7 @@ void main() {
         'pageTarget', () {
       final EpubNavigationPageList list =
           const NavigationReader().readNavigationPageList(
-        _element('<pageList>'
+        _parseElement('<pageList>'
             '<PAGETARGET id="wrong-case" type="normal">'
             '<navLabel><text>x</text></navLabel></PAGETARGET>'
             '<pageTarget id="pt-1" type="normal">'
@@ -745,7 +753,7 @@ void main() {
         'navTarget', () {
       final EpubNavigationTarget target =
           const NavigationReader().readNavigationTarget(
-        _element('<navTarget id="nt-1" value="v" class="c" playOrder="3">'
+        _parseElement('<navTarget id="nt-1" value="v" class="c" playOrder="3">'
             '$label<navLabel><text>NGE-SEED Cible</text></navLabel>'
             '<content id="c-1" src="chapter1.xhtml"/></navTarget>'),
       );
@@ -754,7 +762,7 @@ void main() {
       expect(target.value, 'v');
       expect(target.className, 'c');
       expect(target.playOrder, '3');
-      expect(_labelTexts(target.navigationLabels),
+      expect(_readLabelTexts(target.navigationLabels),
           <String>['NGE-SEED Target', 'NGE-SEED Cible']);
       expect(target.content.id, 'c-1');
       expect(target.content.source, 'chapter1.xhtml');
@@ -765,7 +773,7 @@ void main() {
         () {
       expect(
         () => const NavigationReader().readNavigationTarget(
-          _element('<navTarget>$label</navTarget>'),
+          _parseElement('<navTarget>$label</navTarget>'),
         ),
         _throwsMessageContaining('navigation target ID is missing'),
       );
@@ -775,7 +783,7 @@ void main() {
     test('TC-NAVU-50 [Boundary]: navTarget with an empty id is rejected', () {
       expect(
         () => const NavigationReader().readNavigationTarget(
-          _element('<navTarget id="">$label</navTarget>'),
+          _parseElement('<navTarget id="">$label</navTarget>'),
         ),
         _throwsMessageContaining('navigation target ID is missing'),
       );
@@ -788,7 +796,7 @@ void main() {
         'for its missing label', () {
       expect(
         () => const NavigationReader().readNavigationTarget(
-          _element('<navTarget id="nt-1">'
+          _parseElement('<navTarget id="nt-1">'
               '<content src="chapter1.xhtml"/></navTarget>'),
         ),
         _throwsMessageContaining(
@@ -803,7 +811,7 @@ void main() {
         'missing label', () {
       expect(
         () => const NavigationReader()
-            .readNavigationTarget(_element('<navTarget id="nt-1"/>')),
+            .readNavigationTarget(_parseElement('<navTarget id="nt-1"/>')),
         _throwsMessageContaining(
             'navigation target: at least one navLabel element is required'),
       );
@@ -816,14 +824,15 @@ void main() {
         'TC-NAVU-51 [Boundary]: a navTarget with only an id and a label '
         'reads its fallbacks', () {
       final EpubNavigationTarget target = const NavigationReader()
-          .readNavigationTarget(_element('<navTarget id="nt-1">$label'
+          .readNavigationTarget(_parseElement('<navTarget id="nt-1">$label'
               '</navTarget>'));
 
       expect(target.id, 'nt-1');
       expect(target.value, isNull);
       expect(target.className, isNull);
       expect(target.playOrder, '');
-      expect(_labelTexts(target.navigationLabels), <String>['NGE-SEED Target']);
+      expect(_readLabelTexts(target.navigationLabels),
+          <String>['NGE-SEED Target']);
       expect(target.content.id, isNull);
       expect(target.content.source, isNull);
     });
@@ -840,7 +849,7 @@ void main() {
         () {
           expect(
             () => const NavigationReader().readNavigationTarget(
-              _element('<navTarget id="nt-1">${order.key}</navTarget>'),
+              _parseElement('<navTarget id="nt-1">${order.key}</navTarget>'),
             ),
             _throwsMessageContaining(order.value),
           );
@@ -863,7 +872,7 @@ void main() {
         () {
       final EpubNavigationList list =
           const NavigationReader().readNavigationList(
-        _element('<navList id="nl-1" class="illustrations"/>'),
+        _parseElement('<navList id="nl-1" class="illustrations"/>'),
       );
 
       expect(list.id, 'nl-1');
@@ -878,19 +887,19 @@ void main() {
         () {
       final EpubNavigationList list =
           const NavigationReader().readNavigationList(
-        _element('<navList id="nl-1" class="illustrations">'
+        _parseElement('<navList id="nl-1" class="illustrations">'
             '$listLabel<notATarget id="ignored"/>$listTarget</navList>'),
       );
 
       expect(list.id, 'nl-1');
       expect(list.className, 'illustrations');
-      expect(_labelTexts(list.navigationLabels),
+      expect(_readLabelTexts(list.navigationLabels),
           <String>['NGE-SEED Illustrations']);
       final EpubNavigationTarget target = list.navigationTargets.single;
       expect(target.id, 'nt-1');
       expect(target.playOrder, '4');
-      expect(
-          _labelTexts(target.navigationLabels), <String>['NGE-SEED Figure 1']);
+      expect(_readLabelTexts(target.navigationLabels),
+          <String>['NGE-SEED Figure 1']);
       expect(target.content.source, 'chapter1.xhtml#fig-1');
     });
 
@@ -907,7 +916,8 @@ void main() {
         'the other list empty',
         () {
           final EpubNavigationList list = const NavigationReader()
-              .readNavigationList(_element('<navList>${shape.key}</navList>'));
+              .readNavigationList(
+                  _parseElement('<navList>${shape.key}</navList>'));
 
           expect(list.id, isNull);
           expect(list.className, isNull);
@@ -930,7 +940,7 @@ void main() {
         'navBase is left unprefixed', () {
       final EpubNavigationContent content =
           const NavigationReader().readNavigationContentV3(
-        _element('<a id="c-1" href="OEBPS/chapter1.xhtml"/>'),
+        _parseElement('<a id="c-1" href="OEBPS/chapter1.xhtml"/>'),
         'OEBPS/',
       );
 
@@ -966,7 +976,7 @@ void main() {
         '"${row.navBase}" reads source ${row.source}',
         () {
           final EpubNavigationContent content = const NavigationReader()
-              .readNavigationContentV3(_element(row.node), row.navBase);
+              .readNavigationContentV3(_parseElement(row.node), row.navBase);
 
           expect(content.id, isNull);
           expect(content.source, row.source);

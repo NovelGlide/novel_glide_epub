@@ -9,6 +9,7 @@ import '../entities/epub_content_type.dart';
 import '../epub_exception.dart';
 import '../utils/content_bytes.dart';
 import '../utils/zip_path_resolver.dart';
+import 'epub_text_content_file_ref.dart';
 
 /// One manifest file, read from the archive on demand.
 abstract class EpubContentFileRef extends Equatable {
@@ -65,7 +66,7 @@ abstract class EpubContentFileRef extends Equatable {
   /// `Uint8List` each time. One made with no content throws
   /// [EpubMissingArchiveEntryException].
   Uint8List openContentStream(ArchiveFile contentFileEntry) {
-    final ContentBytes? held = ContentBytes.of(contentFileEntry.content);
+    final ContentBytes? held = ContentBytes.wrap(contentFileEntry.content);
     if (held == null) {
       throw EpubMissingArchiveEntryException(
           'Incorrect EPUB file: content file "$fileName" specified in '
@@ -83,4 +84,17 @@ abstract class EpubContentFileRef extends Equatable {
   Future<String> readContentAsText() async {
     return convert.utf8.decode(getContentStream());
   }
+
+  /// The same archive entry as a text file ref, whatever this ref is.
+  ///
+  /// A content document the manifest types as binary, an SVG page, is an
+  /// image of the book yet a document too; this is what lets it be read as
+  /// the text it is.
+  EpubTextContentFileRef toTextFile() => EpubTextContentFileRef(
+        epubArchive: _epubArchive,
+        contentDirectoryPath: _contentDirectoryPath,
+        fileName: fileName,
+        contentType: contentType,
+        contentMimeType: contentMimeType,
+      );
 }

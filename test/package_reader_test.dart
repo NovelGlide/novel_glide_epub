@@ -16,7 +16,7 @@ import 'package:xml/xml.dart';
 
 import 'support/epub_fixture.dart';
 
-XmlElement _element(String xml) => XmlDocument.parse(xml).rootElement;
+XmlElement _parseElement(String xml) => XmlDocument.parse(xml).rootElement;
 
 Matcher _throwsMessageContaining(String fragment) => throwsA(
       isA<Exception>().having(
@@ -34,7 +34,7 @@ void main() {
         'TC-PKG-1 [Scenario]: reads type/title/href and skips foreign '
         'children', () {
       final EpubGuide guide = const PackageReader().readGuide(
-        _element('<guide>'
+        _parseElement('<guide>'
             '<notAReference type="x" href="y"/>'
             '<reference type="cover" title="NGE-SEED Cover" '
             'href="cover.xhtml"/>'
@@ -61,7 +61,7 @@ void main() {
       test('TC-PKG-2 [Boundary]: guide reference ${row[0]} is rejected', () {
         expect(
           () => const PackageReader()
-              .readGuide(_element('<guide>${row[0]}</guide>')),
+              .readGuide(_parseElement('<guide>${row[0]}</guide>')),
           _throwsMessageContaining(row[1]),
         );
       });
@@ -74,7 +74,7 @@ void main() {
         'TC-PKG-24 [Boundary]: a guide reference without a title reads a '
         'null title', () {
       final EpubGuide guide = const PackageReader().readGuide(
-        _element('<guide>'
+        _parseElement('<guide>'
             '<reference TYPE="toc" HREF="toc.xhtml"/>'
             '<Reference type="text" href="ch1.xhtml" Title="NGE-SEED Start"/>'
             '</guide>'),
@@ -90,8 +90,8 @@ void main() {
     // TC-PKG-25 [Boundary value]: a guide with no reference reads an empty
     // list.
     test('TC-PKG-25 [Boundary]: an empty guide reads no items', () {
-      expect(
-          const PackageReader().readGuide(_element('<guide/>')).items, isEmpty);
+      expect(const PackageReader().readGuide(_parseElement('<guide/>')).items,
+          isEmpty);
     });
   });
 
@@ -100,7 +100,7 @@ void main() {
     // knows is mapped onto the entity.
     test('TC-PKG-3 [Scenario]: reads every known manifest item attribute', () {
       final EpubManifest manifest = const PackageReader().readManifest(
-        _element('<manifest>'
+        _parseElement('<manifest>'
             '<notAnItem id="ignored"/>'
             '<item id="ch1" href="chapter1.xhtml" '
             'media-type="application/xhtml+xml" media-overlay="ov1" '
@@ -134,6 +134,10 @@ void main() {
         'item ID is missing',
       ],
       <String>[
+        '<item id="  " href="c.xhtml" media-type="application/xhtml+xml"/>',
+        'item ID is missing',
+      ],
+      <String>[
         '<item id="ch1" media-type="application/xhtml+xml"/>',
         'item href is missing',
       ],
@@ -150,7 +154,7 @@ void main() {
       test('TC-PKG-4 [Boundary]: manifest item ${row[0]} is rejected', () {
         expect(
           () => const PackageReader().readManifest(
-            _element('<manifest>${row[0]}</manifest>'),
+            _parseElement('<manifest>${row[0]}</manifest>'),
           ),
           _throwsMessageContaining(row[1]),
         );
@@ -165,7 +169,7 @@ void main() {
         'TC-PKG-26 [Boundary]: optional manifest item attributes read null, '
         'and the href is kept as written', () {
       final EpubManifest manifest = const PackageReader().readManifest(
-        _element('<manifest xmlns:opf="http://www.idpf.org/2007/opf">'
+        _parseElement('<manifest xmlns:opf="http://www.idpf.org/2007/opf">'
             '<item id="b" href="%E7%AC%AC.xhtml" '
             'media-type="application/xhtml+xml"/>'
             '<ITEM opf:ID="a" HREF="a.css" Media-Type="text/css"/>'
@@ -186,6 +190,28 @@ void main() {
       expect(item.properties, isNull);
       expect(manifest.items.last.href, 'a.css');
       expect(manifest.items.last.mediaType, 'text/css');
+    });
+
+    // TC-PKG-30 [Regression]: an `id` is an XML `ID` and a `fallback` an
+    // `IDREF`, so white space around either is not part of the name. EPUBCheck's
+    // `opf-package-id-spaces-valid` writes `id="ncx "` for the item its spine
+    // names `ncx`. The href stays exactly as written.
+    test(
+        'TC-PKG-30 [Regression]: the white space around a manifest id and '
+        'fallback is not part of the name', () {
+      final EpubManifest manifest = const PackageReader().readManifest(
+        _parseElement('<manifest>'
+            '<item id="ncx " href="toc.ncx" '
+            'media-type="application/x-dtbncx+xml"/>'
+            '<item id=" ch1&#9;" href=" c.xhtml " '
+            'media-type="application/xhtml+xml" fallback="&#10;ch2 "/>'
+            '</manifest>'),
+      );
+
+      expect(manifest.items[0].id, 'ncx');
+      expect(manifest.items[1].id, 'ch1');
+      expect(manifest.items[1].fallback, 'ch2');
+      expect(manifest.items[1].href, ' c.xhtml ');
     });
   });
 
@@ -216,7 +242,7 @@ void main() {
     test('TC-PKG-5 [Scenario]: every Dublin Core element lands in its list',
         () {
       final EpubMetadata metadata = const PackageReader().readMetadata(
-        _element(everyDublinCoreElement),
+        _parseElement(everyDublinCoreElement),
         EpubVersion.epub2,
       );
 
@@ -239,7 +265,7 @@ void main() {
         'TC-PKG-6 [Scenario]: creator, contributor, date and identifier keep '
         'their attributes', () {
       final EpubMetadata metadata = const PackageReader().readMetadata(
-        _element(everyDublinCoreElement),
+        _parseElement(everyDublinCoreElement),
         EpubVersion.epub2,
       );
 
@@ -262,7 +288,7 @@ void main() {
         'TC-PKG-7 [Boundary]: a date with an empty event attribute leaves '
         'Event null', () {
       final EpubMetadataDate date = const PackageReader().readMetadataDate(
-        _element('<date event="">2026-09-21</date>'),
+        _parseElement('<date event="">2026-09-21</date>'),
       );
 
       expect(date.event, isNull);
@@ -277,7 +303,7 @@ void main() {
         'TC-PKG-8 [Equivalence partitioning]: EPUB2 meta reads name and '
         'content attributes', () {
       final EpubMetadata metadata = const PackageReader().readMetadata(
-        _element('<metadata>'
+        _parseElement('<metadata>'
             '<meta name="cover" content="cover-img" id="m1" '
             'property="NGE-SEED-EPUB3-only">NGE-SEED text</meta>'
             '</metadata>'),
@@ -306,7 +332,7 @@ void main() {
         'TC-PKG-9 [Equivalence partitioning]: EPUB3 meta reads the property '
         'dialect and the element text', () {
       final EpubMetadata metadata = const PackageReader().readMetadata(
-        _element('<metadata>'
+        _parseElement('<metadata>'
             '<meta id="m1" refines="#uid" property="identifier-type" '
             'scheme="onix:codelist5" name="NGE-SEED-EPUB2-only" '
             'content="NGE-SEED-attribute">15</meta>'
@@ -341,7 +367,7 @@ void main() {
         'TC-PKG-19 [Boundary]: an EPUB2 meta without content reads it as '
         'empty, without name as null', () {
       final EpubMetadata metadata = const PackageReader().readMetadata(
-        _element('<metadata xmlns:opf="http://www.idpf.org/2007/opf">'
+        _parseElement('<metadata xmlns:opf="http://www.idpf.org/2007/opf">'
             '<meta NAME="calibre:series"/>'
             '<meta scheme="NGE-SEED"/>'
             '<meta opf:content="NGE-SEED-prefixed"/>'
@@ -363,8 +389,8 @@ void main() {
     // TC-PKG-20 [Boundary value]: an EPUB3 meta with no text and no
     // attributes reads content '' and every optional field null.
     test('TC-PKG-20 [Boundary]: an empty EPUB3 meta reads empty', () {
-      final EpubMetadataMeta meta =
-          const PackageReader().readMetadataMetaVersion3(_element('<meta/>'));
+      final EpubMetadataMeta meta = const PackageReader()
+          .readMetadataMetaVersion3(_parseElement('<meta/>'));
 
       expect(meta.content, '');
       expect(meta.id, isNull);
@@ -381,14 +407,14 @@ void main() {
         'TC-PKG-21 [Boundary]: every description is kept in order, and an empty '
         'metadata reads empty lists', () {
       final EpubMetadata twoDescriptions = const PackageReader().readMetadata(
-        _element('<metadata>'
+        _parseElement('<metadata>'
             '<description>NGE-SEED First</description>'
             '<description>NGE-SEED Last</description>'
             '</metadata>'),
         EpubVersion.epub2,
       );
       final EpubMetadata empty = const PackageReader()
-          .readMetadata(_element('<metadata/>'), EpubVersion.epub3);
+          .readMetadata(_parseElement('<metadata/>'), EpubVersion.epub3);
 
       expect(twoDescriptions.descriptions,
           <String>['NGE-SEED First', 'NGE-SEED Last']);
@@ -408,7 +434,7 @@ void main() {
         'TC-PKG-22 [Equivalence partitioning]: element and attribute names '
         'match by lower-cased local name, in document order', () {
       final EpubMetadata metadata = const PackageReader().readMetadata(
-        _element('<metadata xmlns:dc="http://purl.org/dc/elements/1.1/" '
+        _parseElement('<metadata xmlns:dc="http://purl.org/dc/elements/1.1/" '
             'xmlns:opf="http://www.idpf.org/2007/opf">'
             '<dc:Title>NGE-SEED One</dc:Title>'
             '<dc:TITLE>NGE-SEED Two</dc:TITLE>'
@@ -437,7 +463,7 @@ void main() {
         'TC-PKG-23 [Boundary]: absent creator, contributor, date and '
         'identifier attributes read null', () {
       final EpubMetadata metadata = const PackageReader().readMetadata(
-        _element('<metadata>'
+        _parseElement('<metadata>'
             '<creator>NGE-SEED Creator</creator>'
             '<contributor>NGE-SEED Contributor</contributor>'
             '<date>2026</date>'
@@ -465,7 +491,7 @@ void main() {
         'TC-PKG-11 [Scenario]: reads toc and itemrefs and skips foreign '
         'children', () {
       final EpubSpine spine = const PackageReader().readSpine(
-        _element('<spine toc="ncx">'
+        _parseElement('<spine toc="ncx">'
             '<notAnItemRef idref="ignored"/>'
             '<itemref idref="ch1"/>'
             '<itemref idref="ch2" linear="no"/>'
@@ -491,7 +517,7 @@ void main() {
         'TC-PKG-27 [Equivalence partitioning]: linear="yes" reports false, '
         '"NO" matches "no", and an absent toc reads null', () {
       final EpubSpine spine = const PackageReader().readSpine(
-        _element('<spine>'
+        _parseElement('<spine>'
             '<itemref idref="ch1" linear="yes"/>'
             '<itemref idref="ch2" linear="NO"/>'
             '</spine>'),
@@ -502,12 +528,33 @@ void main() {
       expect(spine.items[1].isLinear, isTrue);
     });
 
-    // TC-PKG-12 [Boundary value]: an itemref must carry a non-empty idref.
-    for (final String node in <String>['<itemref/>', '<itemref idref=""/>']) {
+    // TC-PKG-31 [Regression]: `toc` and `idref` are `IDREF`s, so the white
+    // space around them is not part of the name, as with a manifest id
+    // (TC-PKG-30).
+    test(
+        'TC-PKG-31 [Regression]: the white space around a spine toc and '
+        'idref is not part of the name', () {
+      final EpubSpine spine = const PackageReader().readSpine(
+        _parseElement('<spine toc=" ncx&#9;">'
+            '<itemref idref="&#10;ch1 "/>'
+            '</spine>'),
+      );
+
+      expect(spine.tableOfContents, 'ncx');
+      expect(spine.items.single.idRef, 'ch1');
+    });
+
+    // TC-PKG-12 [Boundary value]: an itemref must carry a non-empty idref,
+    // and white space alone is empty.
+    for (final String node in <String>[
+      '<itemref/>',
+      '<itemref idref=""/>',
+      '<itemref idref="  "/>',
+    ]) {
       test('TC-PKG-12 [Boundary]: spine $node is rejected', () {
         expect(
-          () =>
-              const PackageReader().readSpine(_element('<spine>$node</spine>')),
+          () => const PackageReader()
+              .readSpine(_parseElement('<spine>$node</spine>')),
           _throwsMessageContaining('item ID ref is missing'),
         );
       });
@@ -515,7 +562,7 @@ void main() {
   });
 
   group('PackageReader.readPackage', () {
-    String opf({
+    String buildOpf({
       String version = '2.0',
       String guide = '',
       String meta = '',
@@ -536,7 +583,7 @@ void main() {
         '$guide'
         '</package>';
 
-    Uint8List archiveWith(String opfContent,
+    Uint8List buildArchiveWith(String opfContent,
             {String opfPath = 'content.opf'}) =>
         buildEpubArchive(
           opfPath: opfPath,
@@ -550,8 +597,8 @@ void main() {
         'optional guide', () async {
       final EpubPackage package = await const PackageReader().readPackage(
         ZipDecoder().decodeBytes(
-          archiveWith(
-            opf(
+          buildArchiveWith(
+            buildOpf(
               guide: '<guide><reference type="cover" title="NGE-SEED Cover" '
                   'href="cover.xhtml"/></guide>',
             ),
@@ -573,7 +620,7 @@ void main() {
         'TC-PKG-14 [Equivalence partitioning]: a package without a guide '
         'leaves guide null', () async {
       final EpubPackage package = await const PackageReader().readPackage(
-        ZipDecoder().decodeBytes(archiveWith(opf())),
+        ZipDecoder().decodeBytes(buildArchiveWith(buildOpf())),
         'content.opf',
       );
 
@@ -585,7 +632,7 @@ void main() {
     test('TC-PKG-15 [Equivalence partitioning]: version 3.0 maps to epub3',
         () async {
       final EpubPackage package = await const PackageReader().readPackage(
-        ZipDecoder().decodeBytes(archiveWith(opf(version: '3.0'))),
+        ZipDecoder().decodeBytes(buildArchiveWith(buildOpf(version: '3.0'))),
         'content.opf',
       );
 
@@ -597,7 +644,7 @@ void main() {
         'value', () {
       expect(
         () => const PackageReader().readPackage(
-          ZipDecoder().decodeBytes(archiveWith(opf(version: '1.0'))),
+          ZipDecoder().decodeBytes(buildArchiveWith(buildOpf(version: '1.0'))),
           'content.opf',
         ),
         _throwsMessageContaining('Unsupported EPUB version: 1.0'),
@@ -612,7 +659,7 @@ void main() {
       expect(
         () => const PackageReader().readPackage(
           ZipDecoder().decodeBytes(
-              archiveWith(opf().replaceFirst(' version="2.0"', ''))),
+              buildArchiveWith(buildOpf().replaceFirst(' version="2.0"', ''))),
           'content.opf',
         ),
         throwsA(isA<EpubUnsupportedVersionException>().having(
@@ -634,7 +681,7 @@ void main() {
           'TC-PKG-29 [Equivalence partitioning]: a version ${row[0]} package '
           'reads its meta in that version\'s dialect', () async {
         final EpubPackage package = await const PackageReader().readPackage(
-          ZipDecoder().decodeBytes(archiveWith(opf(
+          ZipDecoder().decodeBytes(buildArchiveWith(buildOpf(
             version: row[0],
             meta: '<meta name="cover" property="dcterms:modified" '
                 'content="NGE-SEED-attribute">NGE-SEED-text</meta>',
@@ -655,14 +702,14 @@ void main() {
         'TC-PKG-18 [Error guessing]: an OPF without a $section section throws '
         'EpubMissingElementException naming it',
         () {
-          final String stripped = opf().replaceFirst(
+          final String stripped = buildOpf().replaceFirst(
             RegExp('<$section[^>]*(/>|>.*?</$section>)'),
             '',
           );
 
           expect(
             () => const PackageReader().readPackage(
-              ZipDecoder().decodeBytes(archiveWith(stripped)),
+              ZipDecoder().decodeBytes(buildArchiveWith(stripped)),
               'content.opf',
             ),
             throwsA(isA<EpubMissingElementException>().having(
@@ -682,7 +729,7 @@ void main() {
         'rejected', () {
       expect(
         () => const PackageReader().readPackage(
-          ZipDecoder().decodeBytes(archiveWith(opf())),
+          ZipDecoder().decodeBytes(buildArchiveWith(buildOpf())),
           'nge-seed-absent.opf',
         ),
         _throwsMessageContaining('root file not found in archive'),

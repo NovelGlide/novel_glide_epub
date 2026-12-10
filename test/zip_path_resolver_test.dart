@@ -32,7 +32,7 @@ const String _opfHead = '<?xml version="1.0" encoding="UTF-8"?>'
     '<dc:language>zh-TW</dc:language>'
     '</metadata>';
 
-String _ncx(String src) => '<?xml version="1.0" encoding="UTF-8"?>'
+String _buildNcx(String src) => '<?xml version="1.0" encoding="UTF-8"?>'
     '<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1">'
     '<head><meta name="dtb:uid" content="urn:uuid:NGE-SEED-CJK"/></head>'
     '<docTitle><text>NGE-SEED CJK Book</text></docTitle>'
@@ -67,7 +67,7 @@ Uint8List _buildEpub2CjkBook({
             '</manifest>'
             '<spine toc="ncx"><itemref idref="ch1"/></spine>'
             '</package>',
-        'OEBPS/目錄.ncx': _ncx(chapterHref),
+        'OEBPS/目錄.ncx': _buildNcx(chapterHref),
         'OEBPS/文字/第一章.xhtml': seedXhtml('NGE-SEED-CJK-CH1'),
       },
     );

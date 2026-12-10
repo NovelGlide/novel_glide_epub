@@ -28,7 +28,7 @@ const String _opfEpub3 = '<?xml version="1.0" encoding="UTF-8"?>'
     '<spine><itemref idref="ch1"/><itemref idref="ch2"/></spine>'
     '</package>';
 
-String _navDocument(String listItems) =>
+String _buildNavDocument(String listItems) =>
     '<?xml version="1.0" encoding="UTF-8"?>'
     '<html xmlns="http://www.w3.org/1999/xhtml" '
     'xmlns:epub="http://www.idpf.org/2007/ops">'
@@ -36,13 +36,13 @@ String _navDocument(String listItems) =>
     '<body><nav epub:type="toc"><ol>$listItems</ol></nav></body>'
     '</html>';
 
-Uint8List _epub3With(String listItems, {String properties = 'nav'}) =>
+Uint8List _buildEpub3With(String listItems, {String properties = 'nav'}) =>
     buildEpubArchive(
       opfPath: 'OEBPS/content.opf',
       textEntries: <String, String>{
         'OEBPS/content.opf': _opfEpub3.replaceFirst(
             'properties="nav"', 'properties="$properties"'),
-        'OEBPS/nav.xhtml': _navDocument(listItems),
+        'OEBPS/nav.xhtml': _buildNavDocument(listItems),
         'OEBPS/chapter1.xhtml': seedXhtml('NGE-SEED-CH1'),
         'OEBPS/chapter2.xhtml': seedXhtml('NGE-SEED-CH2'),
       },
@@ -58,7 +58,7 @@ void main() {
     ]) {
       test('finds nav as a whole property token: $properties', () async {
         final EpubBookRef book = await const EpubReader().openBook(
-          _epub3With('<li><a href="chapter1.xhtml">Chapter</a></li>',
+          _buildEpub3With('<li><a href="chapter1.xhtml">Chapter</a></li>',
               properties: properties),
           maxEntryBytes: null,
         );
@@ -70,7 +70,7 @@ void main() {
     test('does not mistake a partial property for nav', () {
       expect(
         () => const EpubReader().openBook(
-          _epub3With('<li><a href="chapter1.xhtml">Chapter</a></li>',
+          _buildEpub3With('<li><a href="chapter1.xhtml">Chapter</a></li>',
               properties: 'scripted navigation'),
           maxEntryBytes: null,
         ),
@@ -84,7 +84,7 @@ void main() {
       'TC-NAV3-1 [Scenario]: a nested ol becomes child navigation points',
       () async {
         final EpubBookRef bookRef = await const EpubReader().openBook(
-          _epub3With(
+          _buildEpub3With(
             '<li><a href="chapter1.xhtml">NGE-SEED Chapter One</a>'
             '<ol><li><a href="chapter1.xhtml#sec-1">NGE-SEED Section 1</a>'
             '</li></ol></li>'
@@ -120,7 +120,7 @@ void main() {
       'navigation point that produces no chapter',
       () async {
         final EpubBookRef bookRef = await const EpubReader().openBook(
-          _epub3With(
+          _buildEpub3With(
             '<li><span>NGE-SEED Part One</span>'
             '<ol><li><a href="chapter1.xhtml">NGE-SEED Chapter One</a></li>'
             '</ol></li>'
@@ -152,7 +152,7 @@ void main() {
       () {
         expect(
           () => const EpubReader().openBook(
-            _epub3With('<li><p>NGE-SEED orphan text</p></li>'),
+            _buildEpub3With('<li><p>NGE-SEED orphan text</p></li>'),
             maxEntryBytes: null,
           ),
           throwsA(
@@ -173,7 +173,7 @@ void main() {
       'are skipped',
       () async {
         final EpubBookRef bookRef = await const EpubReader().openBook(
-          _epub3With(
+          _buildEpub3With(
             '<div>NGE-SEED stray</div>'
             '<li><a href="chapter1.xhtml">NGE-SEED Chapter One</a></li>',
           ),
@@ -191,7 +191,7 @@ void main() {
       'content',
       () async {
         final EpubBookRef bookRef = await const EpubReader().openBook(
-          _epub3With(
+          _buildEpub3With(
             '<li><a id="toc-1" href="chapter1.xhtml">NGE-SEED Chapter One</a>'
             '</li>',
           ),
@@ -214,7 +214,7 @@ void main() {
       'empty',
       () async {
         final EpubBookRef bookRef = await const EpubReader().openBook(
-          _epub3With(
+          _buildEpub3With(
             '<li><a href="chapter1.xhtml">NGE-SEED Chapter One</a>'
             '<ol><li><a href="chapter1.xhtml#sec-1">NGE-SEED Section 1</a>'
             '</li></ol></li>',
@@ -248,7 +248,7 @@ void main() {
       'a sourceless navigation point',
       () async {
         final EpubBookRef bookRef = await const EpubReader().openBook(
-          _epub3With(
+          _buildEpub3With(
             '<li><a>NGE-SEED Unlinked</a></li>'
             '<li><a href="chapter2.xhtml">NGE-SEED Chapter Two</a></li>',
           ),

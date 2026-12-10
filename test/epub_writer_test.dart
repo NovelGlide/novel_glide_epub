@@ -44,7 +44,7 @@ const String _ncx = '<?xml version="1.0" encoding="UTF-8"?>'
 ///
 /// [spineItemRef], [guide] and [extraManifestItems] are injected so a test
 /// can vary the one part it is about without restating the other forty lines.
-String _opf({
+String _buildOpf({
   String spineItemRef = '<itemref idref="ch1"/>',
   String guide = _guide,
   String extraManifestItems = '',
@@ -94,7 +94,7 @@ Uint8List _seedArchive({
     buildEpubArchive(
       opfPath: '$_contentDir/content.opf',
       textEntries: <String, String>{
-        '$_contentDir/content.opf': _opf(
+        '$_contentDir/content.opf': _buildOpf(
             spineItemRef: spineItemRef,
             guide: guide,
             extraManifestItems: extraManifestItems),
@@ -111,7 +111,7 @@ Uint8List _seedArchive({
 /// An EPUB3 book in the shape EPUB3 allows and EPUB2 does not: a spine with
 /// no `toc` attribute and a package with no `<guide>`, its table of contents
 /// carried by a nav document instead of an NCX.
-Uint8List _epub3ArchiveWithoutTocOrGuide() => buildEpubArchive(
+Uint8List _buildEpub3ArchiveWithoutTocOrGuide() => buildEpubArchive(
       opfPath: '$_contentDir/content.opf',
       textEntries: <String, String>{
         '$_contentDir/content.opf': '<?xml version="1.0" encoding="UTF-8"?>'
@@ -153,23 +153,23 @@ class _UnknownContentFile extends EpubContentFile {
         );
 }
 
-Future<EpubBook> _roundTrip(EpubBook book) async =>
+Future<EpubBook> _writeAndReadBook(EpubBook book) async =>
     const EpubReader().readBook(const EpubWriter().writeBook(book)!,
         maxEntryBytes: null, maxTotalBytes: null);
 
-Archive _writtenArchive(EpubBook book) =>
+Archive _writeArchive(EpubBook book) =>
     ZipDecoder().decodeBytes(const EpubWriter().writeBook(book)!);
 
-String _entryText(Archive archive, String name) => convert.utf8.decode(
+String _readEntryText(Archive archive, String name) => convert.utf8.decode(
     archive.files.firstWhere((ArchiveFile f) => f.name == name).content);
 
-Iterable<String> _entryNames(Archive archive) =>
+Iterable<String> _listEntryNames(Archive archive) =>
     archive.files.map((ArchiveFile f) => f.name);
 
 /// [book] with every spine item's linearity flipped back — the one change a
 /// trip makes to a book (TC-WRT-8), undone so the rest can be compared with
 /// `==`.
-EpubBook _withLinearityFlipped(EpubBook book) {
+EpubBook _flipLinearity(EpubBook book) {
   final EpubPackage package = book.schema.package;
   return EpubBook(
     title: book.title,
@@ -199,7 +199,8 @@ EpubBook _withLinearityFlipped(EpubBook book) {
 }
 
 /// [book] holding [allFiles] as its content, everything else unchanged.
-EpubBook _withAllFiles(EpubBook book, Map<String, EpubContentFile> allFiles) =>
+EpubBook _replaceAllFiles(
+        EpubBook book, Map<String, EpubContentFile> allFiles) =>
     EpubBook(
       title: book.title,
       authorList: book.authorList,
@@ -224,9 +225,9 @@ void main() {
       final EpubBook original = await const EpubReader()
           .readBook(_seedArchive(), maxEntryBytes: null, maxTotalBytes: null);
 
-      final EpubBook reread = await _roundTrip(original);
+      final EpubBook reread = await _writeAndReadBook(original);
 
-      expect(_withLinearityFlipped(reread), original);
+      expect(_flipLinearity(reread), original);
     });
 
     // TC-WRT-2 [Scenario/use-case]: the same trip, asserted part by part, so a
@@ -236,7 +237,7 @@ void main() {
       final EpubBook original = await const EpubReader()
           .readBook(_seedArchive(), maxEntryBytes: null, maxTotalBytes: null);
 
-      final EpubBook reread = await _roundTrip(original);
+      final EpubBook reread = await _writeAndReadBook(original);
 
       expect(reread.title, original.title);
       expect(reread.authorList, original.authorList);
@@ -262,7 +263,8 @@ void main() {
           maxEntryBytes: null,
           maxTotalBytes: null);
 
-      final EpubSpine spine = (await _roundTrip(original)).schema.package.spine;
+      final EpubSpine spine =
+          (await _writeAndReadBook(original)).schema.package.spine;
 
       expect(spine.tableOfContents, 'ncx');
       expect(spine.ltr, isTrue);
@@ -282,17 +284,17 @@ void main() {
           maxTotalBytes: null);
       expect(original.schema.package.guide, isNull);
 
-      final Archive archive = _writtenArchive(original);
-      final EpubBook reread = await _roundTrip(original);
+      final Archive archive = _writeArchive(original);
+      final EpubBook reread = await _writeAndReadBook(original);
 
       expect(
-          XmlDocument.parse(_entryText(archive, 'OEBPS/content.opf'))
+          XmlDocument.parse(_readEntryText(archive, 'OEBPS/content.opf'))
               .rootElement
               .childElements
               .map((XmlElement e) => e.name.local),
           <String>['metadata', 'manifest', 'spine']);
       expect(reread.schema.package.guide, isNull);
-      expect(_withLinearityFlipped(reread), original);
+      expect(_flipLinearity(reread), original);
     });
 
     // TC-WRT-12 [Error guessing]: the content map is keyed by the DECODED
@@ -316,14 +318,14 @@ void main() {
           maxTotalBytes: null);
       expect(original.content.allFiles.keys, contains('100%25.xhtml'));
 
-      final Archive archive = _writtenArchive(original);
-      final EpubBook reread = await _roundTrip(original);
+      final Archive archive = _writeArchive(original);
+      final EpubBook reread = await _writeAndReadBook(original);
 
-      expect(_entryNames(archive), contains('OEBPS/100%25.xhtml'));
-      expect(_entryNames(archive), isNot(contains('OEBPS/100%.xhtml')));
-      expect(_entryText(archive, 'OEBPS/100%25.xhtml'),
+      expect(_listEntryNames(archive), contains('OEBPS/100%25.xhtml'));
+      expect(_listEntryNames(archive), isNot(contains('OEBPS/100%.xhtml')));
+      expect(_readEntryText(archive, 'OEBPS/100%25.xhtml'),
           seedXhtml('NGE-SEED Percent'));
-      expect(_withLinearityFlipped(reread), original);
+      expect(_flipLinearity(reread), original);
     });
   });
 
@@ -334,10 +336,10 @@ void main() {
       final EpubBook book = await const EpubReader()
           .readBook(_seedArchive(), maxEntryBytes: null, maxTotalBytes: null);
 
-      final Archive archive = _writtenArchive(book);
+      final Archive archive = _writeArchive(book);
 
       expect(
-        _entryNames(archive),
+        _listEntryNames(archive),
         containsAll(<String>[
           'mimetype',
           'META-INF/container.xml',
@@ -356,9 +358,9 @@ void main() {
       final EpubBook book = await const EpubReader()
           .readBook(_seedArchive(), maxEntryBytes: null, maxTotalBytes: null);
 
-      final Archive archive = _writtenArchive(book);
+      final Archive archive = _writeArchive(book);
 
-      expect(_entryText(archive, 'mimetype'), 'application/epub+zip');
+      expect(_readEntryText(archive, 'mimetype'), 'application/epub+zip');
     });
 
     // TC-WRT-5 [Scenario/use-case]: binary content goes through untouched
@@ -367,7 +369,7 @@ void main() {
       final EpubBook book = await const EpubReader()
           .readBook(_seedArchive(), maxEntryBytes: null, maxTotalBytes: null);
 
-      final Archive archive = _writtenArchive(book);
+      final Archive archive = _writeArchive(book);
 
       expect(
         archive.files
@@ -388,24 +390,24 @@ void main() {
         'TC-WRT-10 [Equivalence]: a spine with no toc is written without the '
         'attribute', () async {
       final EpubBook original = await const EpubReader().readBook(
-          _epub3ArchiveWithoutTocOrGuide(),
+          _buildEpub3ArchiveWithoutTocOrGuide(),
           maxEntryBytes: null,
           maxTotalBytes: null);
       final EpubPackage package = original.schema.package;
       expect(package.spine.tableOfContents, isNull);
       expect(package.guide, isNull);
 
-      final Archive archive = _writtenArchive(original);
+      final Archive archive = _writeArchive(original);
       final EpubPackage reread =
           await const PackageReader().readPackage(archive, 'OEBPS/content.opf');
 
-      expect(_entryText(archive, 'OEBPS/content.opf'),
+      expect(_readEntryText(archive, 'OEBPS/content.opf'),
           contains('<spine><itemref idref="ch1" linear="yes"/></spine>'));
       expect(reread.version, EpubVersion.epub3);
       expect(reread.metadata, package.metadata);
       expect(reread.spine.tableOfContents, isNull);
       expect(reread.guide, isNull);
-      await expectLater(_roundTrip(original),
+      await expectLater(_writeAndReadBook(original),
           throwsA(isA<EpubUnresolvedReferenceException>()));
     });
 
@@ -415,7 +417,7 @@ void main() {
     test(
         'TC-WRT-11 [Error guessing]: a content file that is neither text nor '
         'bytes is refused', () async {
-      final EpubBook book = _withAllFiles(
+      final EpubBook book = _replaceAllFiles(
         await const EpubReader()
             .readBook(_seedArchive(), maxEntryBytes: null, maxTotalBytes: null),
         <String, EpubContentFile>{
@@ -444,7 +446,7 @@ void main() {
           buildEpubArchive(
             opfPath: 'content.opf',
             textEntries: <String, String>{
-              'content.opf': _opf(),
+              'content.opf': _buildOpf(),
               'toc.ncx': _ncx,
               'chapter1.xhtml': seedXhtml('NGE-SEED Chapter One'),
               'style.css': 'p { color: #123456; } /* NGE-SEED */',
@@ -454,12 +456,12 @@ void main() {
           maxEntryBytes: null,
           maxTotalBytes: null);
 
-      final Archive archive = _writtenArchive(book);
+      final Archive archive = _writeArchive(book);
 
-      expect(_entryText(archive, 'META-INF/container.xml'),
+      expect(_readEntryText(archive, 'META-INF/container.xml'),
           contains('full-path="OEBPS/content.opf"'));
-      expect(_entryNames(archive), isNot(contains('OEBPS/content.opf')));
-      await expectLater(_roundTrip(book), throwsA(isA<EpubException>()));
+      expect(_listEntryNames(archive), isNot(contains('OEBPS/content.opf')));
+      await expectLater(_writeAndReadBook(book), throwsA(isA<EpubException>()));
     });
 
     // TC-WRT-8 [Equivalence partitioning]: spine linearity inverts on EVERY
@@ -468,7 +470,8 @@ void main() {
     // `isLinear = true`, leaving `linear="yes"` as the only false; the writer
     // maps `isLinear == true` back to `linear="yes"`. The pair has no fixed
     // point, so a book cannot be written and read without the flag flipping.
-    void linearityInverts(String itemRef, String spelling, bool isLinear) {
+    void defineLinearityInverts(
+        String itemRef, String spelling, bool isLinear) {
       test('TC-WRT-8 [Equivalence]: spine linear=$spelling inverts', () async {
         final EpubBook original = await const EpubReader().readBook(
             _seedArchive(spineItemRef: itemRef),
@@ -476,14 +479,14 @@ void main() {
             maxTotalBytes: null);
         expect(original.schema.package.spine.items.single.isLinear, isLinear);
 
-        final EpubBook reread = await _roundTrip(original);
+        final EpubBook reread = await _writeAndReadBook(original);
 
         expect(reread.schema.package.spine.items.single.isLinear, !isLinear);
       });
     }
 
-    linearityInverts('<itemref idref="ch1"/>', 'absent', true);
-    linearityInverts('<itemref idref="ch1" linear="no"/>', 'no', true);
-    linearityInverts('<itemref idref="ch1" linear="yes"/>', 'yes', false);
+    defineLinearityInverts('<itemref idref="ch1"/>', 'absent', true);
+    defineLinearityInverts('<itemref idref="ch1" linear="no"/>', 'no', true);
+    defineLinearityInverts('<itemref idref="ch1" linear="yes"/>', 'yes', false);
   });
 }

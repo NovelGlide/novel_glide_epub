@@ -42,7 +42,7 @@ class ZipPathResolver {
     int index = 0;
     while (index < source.length) {
       final int? escaped =
-          source[index] == _percent ? _hexByteAt(source, index + 1) : null;
+          source[index] == _percent ? _readHexByteAt(source, index + 1) : null;
       if (escaped != null) {
         bytes.add(escaped);
         index += 3;
@@ -94,19 +94,19 @@ class ZipPathResolver {
 
   /// The byte spelled by the two hex digits at [start], or null when there
   /// are not two hex digits there.
-  int? _hexByteAt(List<int> source, int start) {
+  int? _readHexByteAt(List<int> source, int start) {
     if (start + 1 >= source.length) {
       return null;
     }
-    final int? high = _hexValue(source[start]);
-    final int? low = _hexValue(source[start + 1]);
+    final int? high = _parseHexDigit(source[start]);
+    final int? low = _parseHexDigit(source[start + 1]);
     if (high == null || low == null) {
       return null;
     }
     return high * 16 + low;
   }
 
-  int? _hexValue(int char) {
+  int? _parseHexDigit(int char) {
     if (char >= 0x30 && char <= 0x39) {
       return char - 0x30;
     }

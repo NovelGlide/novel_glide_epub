@@ -16,7 +16,7 @@ const XmlAttributeReader _reader = XmlAttributeReader();
 
 const String _opfNamespace = 'xmlns:opf="http://www.idpf.org/2007/opf"';
 
-XmlElement _element(String xml) => XmlDocument.parse(xml).rootElement;
+XmlElement _parseElement(String xml) => XmlDocument.parse(xml).rootElement;
 
 void main() {
   group('XmlAttributeReader.read', () {
@@ -25,7 +25,7 @@ void main() {
     test('TC-XAR-1 [Equivalence partitioning]: a bare attribute is read', () {
       expect(
         _reader.read(
-            _element('<creator role="aut">NGE-SEED</creator>'), 'role'),
+            _parseElement('<creator role="aut">NGE-SEED</creator>'), 'role'),
         'aut',
       );
     });
@@ -37,7 +37,8 @@ void main() {
         'its local name', () {
       expect(
         _reader.read(
-          _element('<creator $_opfNamespace opf:role="edt">NGE-SEED</creator>'),
+          _parseElement(
+              '<creator $_opfNamespace opf:role="edt">NGE-SEED</creator>'),
           'role',
         ),
         'edt',
@@ -50,12 +51,12 @@ void main() {
         'TC-XAR-3 [Equivalence partitioning]: an attribute is read whatever '
         'the case of its name', () {
       expect(
-        _reader.read(_element('<navPoint playOrder="7"/>'), 'playorder'),
+        _reader.read(_parseElement('<navPoint playOrder="7"/>'), 'playorder'),
         '7',
       );
       expect(
         _reader.read(
-            _element('<item xmlns:OPF="http://www.idpf.org/2007/opf" '
+            _parseElement('<item xmlns:OPF="http://www.idpf.org/2007/opf" '
                 'OPF:MEDIA-TYPE="image/png"/>'),
             'media-type'),
         'image/png',
@@ -64,22 +65,23 @@ void main() {
 
     // TC-XAR-4 [Boundary value]: an absent attribute reads null, not ''.
     test('TC-XAR-4 [Boundary]: an absent attribute reads null', () {
-      expect(
-          _reader.read(_element('<creator role="aut"/>'), 'file-as'), isNull);
-      expect(_reader.read(_element('<creator/>'), 'role'), isNull);
+      expect(_reader.read(_parseElement('<creator role="aut"/>'), 'file-as'),
+          isNull);
+      expect(_reader.read(_parseElement('<creator/>'), 'role'), isNull);
     });
 
     // TC-XAR-5 [Boundary value]: an attribute present but empty reads '' —
     // telling empty from absent is the caller's decision.
     test('TC-XAR-5 [Boundary]: an empty attribute reads the empty string', () {
-      expect(_reader.read(_element('<creator role=""/>'), 'role'), '');
+      expect(_reader.read(_parseElement('<creator role=""/>'), 'role'), '');
     });
 
     // TC-XAR-6 [Boundary value]: the lookup key is compared to the
     // LOWER-CASED attribute name, so the caller passes it in lower case; an
     // upper-case key matches nothing.
     test('TC-XAR-6 [Boundary]: the lookup key is expected in lower case', () {
-      expect(_reader.read(_element('<navPoint playOrder="7"/>'), 'playOrder'),
+      expect(
+          _reader.read(_parseElement('<navPoint playOrder="7"/>'), 'playOrder'),
           isNull);
     });
 
@@ -91,14 +93,14 @@ void main() {
         'the later wins', () {
       expect(
         _reader.read(
-          _element('<creator $_opfNamespace opf:role="aut" role="edt"/>'),
+          _parseElement('<creator $_opfNamespace opf:role="aut" role="edt"/>'),
           'role',
         ),
         'edt',
       );
       expect(
         _reader.read(
-          _element('<creator $_opfNamespace role="edt" opf:role="aut"/>'),
+          _parseElement('<creator $_opfNamespace role="edt" opf:role="aut"/>'),
           'role',
         ),
         'aut',
@@ -114,7 +116,7 @@ void main() {
         'TC-XAR-8 [Scenario]: every attribute is keyed by lower-cased local '
         'name', () {
       final Map<String, String> attributes = _reader.readAll(
-        _element('<meta $_opfNamespace NAME="cover" opf:Content="img-1" '
+        _parseElement('<meta $_opfNamespace NAME="cover" opf:Content="img-1" '
             'scheme="NGE-SEED"/>'),
       );
 
@@ -131,7 +133,7 @@ void main() {
     // TC-XAR-9 [Boundary value]: an element with no attributes reads an
     // empty map, not null.
     test('TC-XAR-9 [Boundary]: no attributes read an empty map', () {
-      expect(_reader.readAll(_element('<meta/>')), isEmpty);
+      expect(_reader.readAll(_parseElement('<meta/>')), isEmpty);
     });
 
     // TC-XAR-10 [Error guessing]: two attributes that normalise to one key
@@ -141,7 +143,7 @@ void main() {
         'the later value', () {
       expect(
         _reader.readAll(
-          _element('<creator $_opfNamespace opf:role="aut" ROLE="edt"/>'),
+          _parseElement('<creator $_opfNamespace opf:role="aut" ROLE="edt"/>'),
         ),
         <String, String>{
           'opf': 'http://www.idpf.org/2007/opf',

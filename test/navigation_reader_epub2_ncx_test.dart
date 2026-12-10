@@ -94,10 +94,10 @@ Uint8List _buildEpub2Book({
     );
 
 /// The rich NCX with [navLists] appended after its pageList.
-String _ncxWithNavLists(String navLists) =>
+String _buildNcxWithNavLists(String navLists) =>
     _ncxWithEveryNavigationElement.replaceFirst('</ncx>', '$navLists</ncx>');
 
-List<String> _labelTexts(List<EpubNavigationLabel> labels) =>
+List<String> _readLabelTexts(List<EpubNavigationLabel> labels) =>
     labels.map((EpubNavigationLabel label) => label.text).toList();
 
 void main() {
@@ -179,7 +179,7 @@ void main() {
         expect(first.id, 'np-1');
         expect(first.className, 'chapter');
         expect(first.playOrder, '1');
-        expect(_labelTexts(first.navigationLabels),
+        expect(_readLabelTexts(first.navigationLabels),
             <String>['NGE-SEED Chapter One']);
         expect(first.content.id, isNull);
         expect(first.content.source, 'chapter1.xhtml');
@@ -188,7 +188,7 @@ void main() {
         expect(nested.id, 'np-1-1');
         expect(nested.className, isNull);
         expect(nested.playOrder, '2');
-        expect(_labelTexts(nested.navigationLabels),
+        expect(_readLabelTexts(nested.navigationLabels),
             <String>['NGE-SEED Section 1.1']);
         expect(nested.content.id, 'c-1-1');
         expect(nested.content.source, 'chapter1.xhtml#sec-1-1');
@@ -226,7 +226,7 @@ void main() {
         expect(targets[0].className, 'pagenum');
         expect(targets[0].playOrder, '4');
         expect(targets[0].type, EpubNavigationPageTargetType.normal);
-        expect(_labelTexts(targets[0].navigationLabels), <String>['1']);
+        expect(_readLabelTexts(targets[0].navigationLabels), <String>['1']);
         expect(targets[0].content.id, 'c-pt-1');
         expect(targets[0].content.source, 'chapter1.xhtml#page-1');
 
@@ -235,7 +235,7 @@ void main() {
         expect(targets[1].className, isNull);
         expect(targets[1].playOrder, '');
         expect(targets[1].type, EpubNavigationPageTargetType.front);
-        expect(_labelTexts(targets[1].navigationLabels), <String>['i']);
+        expect(_readLabelTexts(targets[1].navigationLabels), <String>['i']);
         expect(targets[1].content.id, isNull);
         expect(targets[1].content.source, 'chapter1.xhtml#page-i');
       },
@@ -271,7 +271,8 @@ void main() {
       () async {
         final EpubBookRef bookRef = await const EpubReader().openBook(
           _buildEpub2Book(
-            ncx: _ncxWithNavLists('<navList id="nl-1" class="illustrations"/>'),
+            ncx: _buildNcxWithNavLists(
+                '<navList id="nl-1" class="illustrations"/>'),
           ),
           maxEntryBytes: null,
         );
@@ -296,7 +297,7 @@ void main() {
       () async {
         final EpubBookRef bookRef = await const EpubReader().openBook(
           _buildEpub2Book(
-            ncx: _ncxWithNavLists(
+            ncx: _buildNcxWithNavLists(
               '<navList id="nl-1" class="illustrations">'
               '<navLabel><text>NGE-SEED Illustrations</text></navLabel>'
               '<navTarget id="nt-1" value="fig-1" class="figure" '
@@ -323,7 +324,7 @@ void main() {
         final EpubNavigationList illustrations = navLists[0];
         expect(illustrations.id, 'nl-1');
         expect(illustrations.className, 'illustrations');
-        expect(_labelTexts(illustrations.navigationLabels),
+        expect(_readLabelTexts(illustrations.navigationLabels),
             <String>['NGE-SEED Illustrations']);
         expect(illustrations.navigationTargets, hasLength(2));
 
@@ -332,7 +333,7 @@ void main() {
         expect(figure1.value, 'fig-1');
         expect(figure1.className, 'figure');
         expect(figure1.playOrder, '5');
-        expect(_labelTexts(figure1.navigationLabels),
+        expect(_readLabelTexts(figure1.navigationLabels),
             <String>['NGE-SEED Figure 1']);
         expect(figure1.content.id, 'c-nt-1');
         expect(figure1.content.source, 'chapter1.xhtml#fig-1');
@@ -342,7 +343,7 @@ void main() {
         expect(figure2.value, isNull);
         expect(figure2.className, isNull);
         expect(figure2.playOrder, '');
-        expect(_labelTexts(figure2.navigationLabels),
+        expect(_readLabelTexts(figure2.navigationLabels),
             <String>['NGE-SEED Figure 2']);
         expect(figure2.content.id, isNull);
         expect(figure2.content.source, isNull);
@@ -350,8 +351,8 @@ void main() {
         final EpubNavigationList tables = navLists[1];
         expect(tables.id, 'nl-2');
         expect(tables.className, isNull);
-        expect(
-            _labelTexts(tables.navigationLabels), <String>['NGE-SEED Tables']);
+        expect(_readLabelTexts(tables.navigationLabels),
+            <String>['NGE-SEED Tables']);
         expect(tables.navigationTargets, isEmpty);
       },
     );

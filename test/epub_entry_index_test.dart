@@ -27,7 +27,7 @@ const EpubReader _reader = EpubReader();
 /// A two-chapter book whose stylesheet points at an image its manifest does
 /// not list, with [extra] entries nothing points at, and with [manifestExtra]
 /// added to its manifest. Its package document is at [opfPath].
-Uint8List _book({
+Uint8List _buildBook({
   String opfPath = 'OEBPS/content.opf',
   String manifestExtra = '',
   Map<String, List<int>> extra = const <String, List<int>>{},
@@ -58,7 +58,7 @@ Uint8List _book({
           '<spine toc="ncx"><itemref idref="ch1"/><itemref idref="ch2"/>'
           '</spine>'
           '</package>',
-      '$opfDirectory/toc.ncx': _ncx('NGE-SEED Index Book'),
+      '$opfDirectory/toc.ncx': _buildNcx('NGE-SEED Index Book'),
       '$opfDirectory/chapter1.xhtml': seedXhtml('NGE-SEED-INDEX-CH1'),
       '$opfDirectory/Text/chapter 2.xhtml': seedXhtml('NGE-SEED-INDEX-CH2'),
       '$opfDirectory/style.css': 'body { background: url(images/bg.png); }',
@@ -70,7 +70,7 @@ Uint8List _book({
   );
 }
 
-String _ncx(String title) => '<?xml version="1.0" encoding="UTF-8"?>'
+String _buildNcx(String title) => '<?xml version="1.0" encoding="UTF-8"?>'
     '<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1">'
     '<head/><docTitle><text>$title</text></docTitle>'
     '<navMap>'
@@ -85,13 +85,13 @@ String _ncx(String title) => '<?xml version="1.0" encoding="UTF-8"?>'
 
 /// Where the central directory of [zip] starts, by its end record, which
 /// `ZipEncoder` writes with no comment.
-int _directoryOf(Uint8List zip) =>
+int _findDirectory(Uint8List zip) =>
     ByteData.sublistView(zip).getUint32(zip.length - 22 + 16, Endian.little);
 
 /// Where the name of [zip]'s central-directory record named [name] starts.
-int _recordNameOf(Uint8List zip, String name) {
+int _findRecordName(Uint8List zip, String name) {
   final List<int> bytes = utf8.encode(name);
-  for (int at = _directoryOf(zip); at <= zip.length - bytes.length; at++) {
+  for (int at = _findDirectory(zip); at <= zip.length - bytes.length; at++) {
     if (const ListEquality<int>()
         .equals(Uint8List.sublistView(zip, at, at + bytes.length), bytes)) {
       return at;
@@ -104,7 +104,7 @@ int _recordNameOf(Uint8List zip, String name) {
 /// name of the same length; nothing else changes.
 void _rename(Uint8List zip, String from, String to) {
   expect(to.length, from.length);
-  zip.setAll(_recordNameOf(zip, from), utf8.encode(to));
+  zip.setAll(_findRecordName(zip, from), utf8.encode(to));
 }
 
 /// [zip] with [count] more central-directory records after its own, each
@@ -112,7 +112,7 @@ void _rename(Uint8List zip, String from, String to) {
 /// header, and nothing else added: the records are 46 bytes and a name each,
 /// written straight into one buffer, so a million cost about 50 MiB and a
 /// few hundred milliseconds.
-Uint8List _withRecords(Uint8List zip, int count) {
+Uint8List _addRecords(Uint8List zip, int count) {
   final int end = zip.length - 22;
   int extraLength = 0;
   for (int i = 0; i < count; i++) {
@@ -135,7 +135,7 @@ Uint8List _withRecords(Uint8List zip, int count) {
     at += 46 + name.length;
   }
   bytes.setAll(at, Uint8List.sublistView(zip, end));
-  final int directory = _directoryOf(zip);
+  final int directory = _findDirectory(zip);
   data.setUint32(at + 12, at - directory, Endian.little);
   return bytes;
 }
@@ -177,7 +177,7 @@ void main() {
     test(
         'TC-IDX-1 [Scenario]: knownEntrySizes lists META-INF, mimetype, the '
         'package document and the manifest files present', () async {
-      final Uint8List zip = _book(
+      final Uint8List zip = _buildBook(
         manifestExtra: '<item id="gone" href="gone.png" '
             'media-type="image/png"/>',
         metaInf: <String, String>{
@@ -186,7 +186,7 @@ void main() {
         extra: <String, List<int>>{'extras/notes.txt': utf8.encode('NGE')},
       );
       final Archive whole = ZipDecoder().decodeBytes(zip);
-      int sizeOf(String name) => whole.findFile(name)!.size;
+      int readSize(String name) => whole.findFile(name)!.size;
       final EpubBookRef bookRef =
           await _reader.openBook(zip, maxEntryBytes: null);
 
@@ -201,7 +201,7 @@ void main() {
           'OEBPS/Text/chapter 2.xhtml',
           'OEBPS/style.css',
         ])
-          name: sizeOf(name),
+          name: readSize(name),
       });
       expect(() => bookRef.knownEntrySizes['mimetype'] = 0,
           throwsUnsupportedError);
@@ -213,7 +213,7 @@ void main() {
         'TC-IDX-2 [Boundary]: a package document in META-INF opens, and is '
         'kept once', () async {
       final EpubBookRef bookRef = await _reader.openBook(
-          _book(opfPath: 'META-INF/book/content.opf'),
+          _buildBook(opfPath: 'META-INF/book/content.opf'),
           maxEntryBytes: null);
 
       expect(bookRef.title, 'NGE-SEED Index Book');
@@ -226,13 +226,13 @@ void main() {
     // TC-IDX-3 [Scenario]: a book whose directory holds 1,000,000 more
     // records than its own, zero-length and listed nowhere, about 50 MiB of
     // directory, opens and reads its chapters, keeping only its own entries.
-    // The records are written straight into the bytes (`_withRecords`), so
+    // The records are written straight into the bytes (`_addRecords`), so
     // building the file costs a fraction of opening it. What opening it
     // costs in memory is TC-MEM-11's to pin.
     test(
         'TC-IDX-3 [Scenario]: a book with 1,000,000 more records opens and '
         'reads its chapters', () async {
-      final Uint8List zip = _withRecords(_book(), 1000000);
+      final Uint8List zip = _addRecords(_buildBook(), 1000000);
       final EpubBookRef bookRef =
           await _reader.openBook(zip, maxEntryBytes: 1024 * 1024);
 
@@ -252,7 +252,7 @@ void main() {
     test(
         'TC-IDX-4 [Error guessing]: a record naming its entry with '
         'backslashes is kept and found by its slashed name', () async {
-      final Uint8List zip = _book();
+      final Uint8List zip = _buildBook();
       _rename(zip, 'OEBPS/chapter1.xhtml', r'OEBPS\chapter1.xhtml');
       _rename(zip, 'OEBPS/images/bg.png', r'OEBPS\images\bg.png');
       final EpubBookRef bookRef =
@@ -273,9 +273,9 @@ void main() {
     test(
         'TC-IDX-5 [Error guessing]: a table of contents spelled in another '
         'case is kept, the first spelling only', () async {
-      final Uint8List zip = _book(extra: <String, List<int>>{
-        'OEBPS/TOC.NCX': utf8.encode(_ncx('NGE-SEED Upper')),
-        'OEBPS/Toc.Ncx': utf8.encode(_ncx('NGE-SEED Mixed')),
+      final Uint8List zip = _buildBook(extra: <String, List<int>>{
+        'OEBPS/TOC.NCX': utf8.encode(_buildNcx('NGE-SEED Upper')),
+        'OEBPS/Toc.Ncx': utf8.encode(_buildNcx('NGE-SEED Mixed')),
       });
       _rename(zip, 'OEBPS/toc.ncx', 'OEBPS/tOC.NCx');
       final EpubBookRef bookRef =
@@ -294,7 +294,7 @@ void main() {
     test(
         'TC-IDX-17 [Error guessing]: a package document spelled in another '
         'case is kept as well', () async {
-      final Uint8List zip = _book(extra: <String, List<int>>{
+      final Uint8List zip = _buildBook(extra: <String, List<int>>{
         'OEBPS/CONTENT.OPF': utf8.encode('NGE-SEED-UPPER'),
         'OEBPS/Content.Opf': utf8.encode('NGE-SEED-MIXED'),
       });
@@ -321,7 +321,7 @@ void main() {
       test(
           'TC-IDX-19 [Error guessing]: a package document its manifest lists '
           'is counted once by readBook ($opfPath)', () async {
-        final Uint8List zip = _book(
+        final Uint8List zip = _buildBook(
             opfPath: opfPath,
             manifestExtra: '<item id="opf" href="content.opf" '
                 'media-type="application/oebps-package+xml"/>');
@@ -362,10 +362,11 @@ void main() {
       const String manifestExtra = '<item id="opf" href="content.opf" '
           'media-type="application/oebps-package+xml"/>';
       final List<int> opf = ZipDecoder()
-          .decodeBytes(_book(opfPath: opfPath, manifestExtra: manifestExtra))
+          .decodeBytes(
+              _buildBook(opfPath: opfPath, manifestExtra: manifestExtra))
           .findFile(opfPath)!
           .content as List<int>;
-      final Uint8List zip = _book(
+      final Uint8List zip = _buildBook(
           opfPath: opfPath,
           manifestExtra: manifestExtra,
           extra: <String, List<int>>{'META-INF/book/content.opx': opf});
@@ -401,12 +402,12 @@ void main() {
     // the last. `readEntry` reads the last record of the spelling it is
     // asked for, and `knownEntrySizes` holds one size for each spelling
     // kept.
-    Uint8List tocBook(
+    Uint8List buildTocBook(
         Map<String, String> titleByTemporaryName, Map<String, String> renames) {
-      final Uint8List zip = _book(extra: <String, List<int>>{
+      final Uint8List zip = _buildBook(extra: <String, List<int>>{
         for (final MapEntry<String, String> entry
             in titleByTemporaryName.entries)
-          entry.key: utf8.encode(_ncx(entry.value)),
+          entry.key: utf8.encode(_buildNcx(entry.value)),
       });
       renames.forEach((String from, String to) => _rename(zip, from, to));
       return zip;
@@ -419,10 +420,11 @@ void main() {
           await _reader.openBook(zip, maxEntryBytes: null);
       expect(bookRef.schema.navigation.docTitle.titles, <String>[title]);
       for (final MapEntry<String, String> read in readByName.entries) {
-        expect(await bookRef.readEntry(read.key), utf8.encode(_ncx(read.value)),
+        expect(await bookRef.readEntry(read.key),
+            utf8.encode(_buildNcx(read.value)),
             reason: read.key);
         expect(bookRef.knownEntrySizes[read.key],
-            utf8.encode(_ncx(read.value)).length,
+            utf8.encode(_buildNcx(read.value)).length,
             reason: read.key);
       }
       expect(
@@ -435,7 +437,7 @@ void main() {
         'TC-IDX-15 [Error guessing]: of two records of the exact name, the '
         'later is read', () async {
       await expectToc(
-          tocBook(<String, String>{'OEBPS/toc.ncy': 'NGE-SEED Later'},
+          buildTocBook(<String, String>{'OEBPS/toc.ncy': 'NGE-SEED Later'},
               <String, String>{'OEBPS/toc.ncy': 'OEBPS/toc.ncx'}),
           title: 'NGE-SEED Later',
           readByName: <String, String>{'OEBPS/toc.ncx': 'NGE-SEED Later'});
@@ -445,7 +447,7 @@ void main() {
         'TC-IDX-15 [Error guessing]: of two records of one spelling in '
         'another case, the later is read', () async {
       await expectToc(
-          tocBook(<String, String>{
+          buildTocBook(<String, String>{
             'OEBPS/TOC.NCY': 'NGE-SEED Later'
           }, <String, String>{
             'OEBPS/toc.ncx': 'OEBPS/TOC.NCX',
@@ -459,7 +461,7 @@ void main() {
         'TC-IDX-15 [Error guessing]: the exact name before a spelling in '
         'another case is read', () async {
       await expectToc(
-          tocBook(<String, String>{'OEBPS/TOC.NCX': 'NGE-SEED Upper'},
+          buildTocBook(<String, String>{'OEBPS/TOC.NCX': 'NGE-SEED Upper'},
               const <String, String>{}),
           title: 'NGE-SEED Index Book',
           readByName: <String, String>{
@@ -472,7 +474,7 @@ void main() {
         'TC-IDX-15 [Error guessing]: a spelling in another case before the '
         'exact name is read', () async {
       await expectToc(
-          tocBook(<String, String>{
+          buildTocBook(<String, String>{
             'OEBPS/toc.ncy': 'NGE-SEED Exact'
           }, <String, String>{
             'OEBPS/toc.ncx': 'OEBPS/TOC.NCX',
@@ -497,7 +499,7 @@ void main() {
     test(
         'TC-IDX-6 [Scenario]: an entry the manifest leaves out is found once, '
         'then read directly', () async {
-      final Uint8List zip = _book();
+      final Uint8List zip = _buildBook();
       final EpubBookRef bookRef =
           await _reader.openBook(zip, maxEntryBytes: null);
 
@@ -517,7 +519,7 @@ void main() {
     // looked for in the directory, from the first read.
     test('TC-IDX-7 [Scenario]: a kept entry is read directly from the first',
         () async {
-      final Uint8List zip = _book();
+      final Uint8List zip = _buildBook();
       final EpubBookRef bookRef =
           await _reader.openBook(zip, maxEntryBytes: null);
       _rename(zip, 'OEBPS/chapter1.xhtml', 'OEBPS/chapter9.xhtml');
@@ -534,7 +536,7 @@ void main() {
     test(
         'TC-IDX-8 [EP]: a name the archive does not hold reads as null, and '
         'is looked for again', () async {
-      final Uint8List zip = _book();
+      final Uint8List zip = _buildBook();
       final EpubBookRef bookRef =
           await _reader.openBook(zip, maxEntryBytes: null);
 
@@ -552,7 +554,7 @@ void main() {
     test(
         'TC-IDX-9 [Error guessing]: of two records of one name, the later '
         'is read', () async {
-      final Uint8List zip = _book(extra: <String, List<int>>{
+      final Uint8List zip = _buildBook(extra: <String, List<int>>{
         'extras/one.txt': utf8.encode('NGE-SEED-FIRST'),
         'extras/two.txt': utf8.encode('NGE-SEED-LATER'),
       });
@@ -579,7 +581,7 @@ void main() {
           'TC-IDX-10 [Boundary]: a ${entry.key} entry is held to the tighter '
           'of maxEntryBytes and maxBytes', () async {
         final List<int> bytes = List<int>.generate(size, (int i) => i % 251);
-        final Uint8List zip = _book(
+        final Uint8List zip = _buildBook(
           manifestExtra: '<item id="big" href="big.bin" '
               'media-type="application/octet-stream"/>',
           extra: <String, List<int>>{
@@ -587,7 +589,7 @@ void main() {
             'extras/big.bin': bytes,
           },
         );
-        Future<EpubBookRef> opened(int? limit) =>
+        Future<EpubBookRef> openWithLimit(int? limit) =>
             _reader.openBook(zip, maxEntryBytes: limit);
 
         for (final _Limits reads in const <_Limits>[
@@ -599,7 +601,7 @@ void main() {
           _Limits(size, 1 << 40),
         ]) {
           expect(
-              await (await opened(reads.entry))
+              await (await openWithLimit(reads.entry))
                   .readEntry(entry.value, maxBytes: reads.read),
               hasLength(size),
               reason: '$reads');
@@ -612,7 +614,7 @@ void main() {
           _Limits(null, 0),
         ]) {
           await expectLater(
-              (await opened(reads.entry))
+              (await openWithLimit(reads.entry))
                   .readEntry(entry.value, maxBytes: reads.read),
               _throwsTooLarge,
               reason: '$reads');
@@ -625,7 +627,7 @@ void main() {
     // refused by a read held to 1 KiB as soon as its output passes that,
     // and reads whole with no limit.
     test('TC-IDX-11 [Scenario]: maxBytes stops a bomb part-way', () async {
-      final Uint8List zip = _book(
+      final Uint8List zip = _buildBook(
           extra: <String, List<int>>{'extras/bomb.bin': Uint8List(8 << 20)});
       expect(zip.length, lessThan(64 * 1024));
       final EpubBookRef bookRef =
@@ -652,7 +654,7 @@ void main() {
     test('TC-IDX-12 [EP]: a maxBytes below zero is an argument error',
         () async {
       final EpubBookRef bookRef =
-          await _reader.openBook(_book(), maxEntryBytes: null);
+          await _reader.openBook(_buildBook(), maxEntryBytes: null);
       final EpubBookRef built = EpubBookRef(
         epubArchive: Archive(),
         title: '',
@@ -680,7 +682,7 @@ void main() {
           Directory.systemTemp.createTempSync('nge_seed_index_');
       addTearDown(() => temp.deleteSync(recursive: true));
       final File file = File('${temp.path}/book.epub');
-      final Uint8List zip = _book();
+      final Uint8List zip = _buildBook();
       file.writeAsBytesSync(zip);
       final EpubBookRef bookRef =
           await _reader.openBookFile(file.path, maxEntryBytes: null);
@@ -699,9 +701,9 @@ void main() {
       ..addFile(ArchiveFile('a.bin', 3, Uint8List.fromList(<int>[1, 2, 3])))
       ..addFile(ArchiveFile('b.bin', 2, <int>[4, 5]));
 
-    Future<EpubBookRef> built([Archive? over]) async {
+    Future<EpubBookRef> buildBookRef([Archive? over]) async {
       final EpubBookRef opened =
-          await _reader.openBook(_book(), maxEntryBytes: null);
+          await _reader.openBook(_buildBook(), maxEntryBytes: null);
       return EpubBookRef(
         epubArchive: over ?? archive,
         title: '',
@@ -717,7 +719,7 @@ void main() {
     test(
         'TC-IDX-14 [EP]: readEntry and knownEntrySizes read an archive of '
         'the caller\'s', () async {
-      final EpubBookRef bookRef = await built();
+      final EpubBookRef bookRef = await buildBookRef();
 
       expect(bookRef.knownEntrySizes, <String, int>{'a.bin': 3, 'b.bin': 2});
       expect(await bookRef.readEntry('a.bin'), <int>[1, 2, 3]);
@@ -739,7 +741,7 @@ void main() {
         'TC-IDX-18 [Boundary]: a stream file over maxBytes is refused '
         'unread', () async {
       final _CountingStream stream = _CountingStream(<int>[1, 2, 3]);
-      final EpubBookRef bookRef = await built(
+      final EpubBookRef bookRef = await buildBookRef(
           Archive()..addFile(ArchiveFile.stream('stream.bin', 3, stream)));
 
       await expectLater(
@@ -759,8 +761,10 @@ void main() {
         'TC-IDX-20 [Error guessing]: an entry of a decoded archive is refused '
         'by maxBytes after it was inflated whole', () async {
       final ZipDecoder decoder = ZipDecoder();
-      final EpubBookRef bookRef = await built(decoder.decodeBytes(_book(
-          extra: <String, List<int>>{'extras/bomb.bin': Uint8List(8 << 20)})));
+      final EpubBookRef bookRef = await buildBookRef(decoder.decodeBytes(
+          _buildBook(extra: <String, List<int>>{
+        'extras/bomb.bin': Uint8List(8 << 20)
+      })));
       final ZipFile record = decoder.directory.fileHeaders
           .singleWhere(
               (ZipFileHeader header) => header.filename == 'extras/bomb.bin')
@@ -784,11 +788,11 @@ void main() {
     test(
         'TC-IDX-22 [Error guessing]: a damaged entry of a decoded archive '
         'fails with the error ArchiveFile.content throws', () async {
-      final Uint8List zip = _book(extra: <String, List<int>>{
+      final Uint8List zip = _buildBook(extra: <String, List<int>>{
         'extras/bad.bin': List<int>.generate(4096, (int i) => i % 7),
       });
       final ByteData data = ByteData.sublistView(zip);
-      final int record = _recordNameOf(zip, 'extras/bad.bin') - 46;
+      final int record = _findRecordName(zip, 'extras/bad.bin') - 46;
       final int local = data.getUint32(record + 42, Endian.little);
       // The first byte of the deflated data: a final block of the reserved
       // type, which no inflater reads.
@@ -796,7 +800,8 @@ void main() {
           30 +
           data.getUint16(local + 26, Endian.little) +
           data.getUint16(local + 28, Endian.little)] = 0xFF;
-      final EpubBookRef bookRef = await built(ZipDecoder().decodeBytes(zip));
+      final EpubBookRef bookRef =
+          await buildBookRef(ZipDecoder().decodeBytes(zip));
 
       await expectLater(
           bookRef.readEntry('extras/bad.bin'),
@@ -811,7 +816,7 @@ void main() {
     test(
         'TC-IDX-16 [Error guessing]: a stream file and an empty file of the '
         'caller\'s read as their bytes', () async {
-      final EpubBookRef bookRef = await built(Archive()
+      final EpubBookRef bookRef = await buildBookRef(Archive()
         ..addFile(ArchiveFile.stream('stream.bin', 2, InputStream(<int>[6, 7])))
         ..addFile(ArchiveFile('empty.bin', 0, null)));
 

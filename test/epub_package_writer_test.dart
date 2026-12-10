@@ -28,7 +28,7 @@ const EpubMetadata _minimalMetadata = EpubMetadata(
 /// The smallest package `const EpubPackageWriter().writeContent` accepts,
 /// with an empty guide unless [guide] is given; [metadata] replaces the
 /// one-title default.
-EpubPackage _minimalPackage(
+EpubPackage _buildMinimalPackage(
   EpubVersion version, {
   EpubMetadata metadata = _minimalMetadata,
   EpubGuide? guide = const EpubGuide(items: <EpubGuideReference>[]),
@@ -230,8 +230,8 @@ void main() {
       EpubVersion.epub3: '3.0',
     }.forEach((EpubVersion version, String written) {
       test('TC-PKW-14 [Equivalence]: version $version writes $written', () {
-        final String xml =
-            const EpubPackageWriter().writeContent(_minimalPackage(version));
+        final String xml = const EpubPackageWriter()
+            .writeContent(_buildMinimalPackage(version));
 
         expect(xml, contains('version="$written"'));
       });
@@ -243,7 +243,7 @@ void main() {
         'TC-PKW-15 [Scenario]: emits metadata, manifest, spine and guide in '
         'order', () {
       final String xml = const EpubPackageWriter()
-          .writeContent(_minimalPackage(EpubVersion.epub2));
+          .writeContent(_buildMinimalPackage(EpubVersion.epub2));
 
       final XmlElement package = XmlDocument.parse(xml).rootElement;
       expect(xml, startsWith('<?xml version="1.0"?>'));
@@ -261,7 +261,7 @@ void main() {
     test('TC-PKW-13 [Equivalence]: a package with no guide writes no guide',
         () {
       final String xml = const EpubPackageWriter()
-          .writeContent(_minimalPackage(EpubVersion.epub3, guide: null));
+          .writeContent(_buildMinimalPackage(EpubVersion.epub3, guide: null));
 
       expect(
           XmlDocument.parse(xml)
@@ -275,7 +275,8 @@ void main() {
     // a title and a meta item set on the package reach the output, in the
     // dialect of the package's own version.
     test('TC-PKW-16 [Scenario]: package metadata reaches the document', () {
-      final String xml = const EpubPackageWriter().writeContent(_minimalPackage(
+      final String xml =
+          const EpubPackageWriter().writeContent(_buildMinimalPackage(
         EpubVersion.epub2,
         metadata: const EpubMetadata(
           titles: <String>['NGE-SEED Title'],
@@ -298,7 +299,8 @@ void main() {
     test(
         'TC-PKW-17 [Error guessing]: unique-identifier is a constant, not the '
         "identifier's id", () {
-      final String xml = const EpubPackageWriter().writeContent(_minimalPackage(
+      final String xml =
+          const EpubPackageWriter().writeContent(_buildMinimalPackage(
         EpubVersion.epub2,
         metadata: const EpubMetadata(
           titles: <String>['NGE-SEED Title'],

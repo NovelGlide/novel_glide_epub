@@ -228,16 +228,16 @@ void main() {
     // hashes, compares, and differs from a populated navList.
     test('TC-NSC-6 [Boundary]: a bare EpubNavigationList hashes and compares',
         () {
-      EpubNavigationList bare() => seedList(
+      EpubNavigationList buildBareList() => seedList(
             id: null,
             listClass: null,
             labels: <EpubNavigationLabel>[],
             targets: <EpubNavigationTarget>[],
           );
 
-      expect(bare().hashCode, equals(bare().hashCode));
-      expect(bare(), equals(bare()));
-      expectDistinct(bare(), seedList());
+      expect(buildBareList().hashCode, equals(buildBareList().hashCode));
+      expect(buildBareList(), equals(buildBareList()));
+      expectDistinct(buildBareList(), seedList());
     });
 
     // TC-NSC-7 [Scenario/use-case]: every class agrees with its own twin. The
@@ -479,7 +479,7 @@ void main() {
     // TC-NSC-18 [Scenario/use-case]: nesting is compared recursively, to
     // arbitrary depth.
     test('TC-NSC-18 [Scenario]: nested points compare recursively', () {
-      EpubNavigationPoint tree(String leafId) => seedPoint(
+      EpubNavigationPoint buildTree(String leafId) => seedPoint(
             children: <EpubNavigationPoint>[
               seedPoint(
                 id: 'np-1-1',
@@ -488,9 +488,10 @@ void main() {
             ],
           );
 
-      expect(tree('np-1-1-1'), equals(tree('np-1-1-1')));
-      expect(tree('np-1-1-1').hashCode, equals(tree('np-1-1-1').hashCode));
-      expectDistinct(tree('np-1-1-1'), tree('np-1-1-2'));
+      expect(buildTree('np-1-1-1'), equals(buildTree('np-1-1-1')));
+      expect(buildTree('np-1-1-1').hashCode,
+          equals(buildTree('np-1-1-1').hashCode));
+      expectDistinct(buildTree('np-1-1-1'), buildTree('np-1-1-2'));
     });
 
     // TC-NSC-19 [Boundary value]: a map with no point is what the reader
@@ -664,18 +665,19 @@ void main() {
     // and it hashes, compares, and differs from a populated navigation.
     test('TC-NSC-27 [Boundary]: a required-only navigation hashes and compares',
         () {
-      EpubNavigation sparse() => EpubNavigation(
+      EpubNavigation buildSparseNavigation() => EpubNavigation(
             head: seedHead(metadata: <EpubNavigationHeadMeta>[]),
             docTitle: seedDocTitle(titles: <String>[]),
             navMap: seedMap(points: <EpubNavigationPoint>[]),
           );
 
-      expect(sparse().docAuthors, isEmpty);
-      expect(sparse().navLists, isEmpty);
-      expect(sparse().pageList, isNull);
-      expect(sparse(), equals(sparse()));
-      expect(sparse().hashCode, equals(sparse().hashCode));
-      expectDistinct(sparse(), seedNavigation());
+      expect(buildSparseNavigation().docAuthors, isEmpty);
+      expect(buildSparseNavigation().navLists, isEmpty);
+      expect(buildSparseNavigation().pageList, isNull);
+      expect(buildSparseNavigation(), equals(buildSparseNavigation()));
+      expect(buildSparseNavigation().hashCode,
+          equals(buildSparseNavigation().hashCode));
+      expectDistinct(buildSparseNavigation(), seedNavigation());
     });
   });
 
@@ -695,7 +697,8 @@ void main() {
         '<spine toc="ncx"><itemref idref="ch1"/></spine>'
         '</package>';
 
-    String ncx(String leafTitle) => '<?xml version="1.0" encoding="UTF-8"?>'
+    String buildNcx(String leafTitle) =>
+        '<?xml version="1.0" encoding="UTF-8"?>'
         '<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1">'
         '<head><meta name="dtb:uid" content="urn:uuid:NGE-SEED-NAVSCHEMA"/>'
         '</head>'
@@ -723,7 +726,7 @@ void main() {
           opfPath: 'OEBPS/content.opf',
           textEntries: <String, String>{
             'OEBPS/content.opf': opf,
-            'OEBPS/toc.ncx': ncx(leafTitle),
+            'OEBPS/toc.ncx': buildNcx(leafTitle),
             'OEBPS/chapter1.xhtml': seedXhtml('NGE-SEED-CH1'),
           },
         );

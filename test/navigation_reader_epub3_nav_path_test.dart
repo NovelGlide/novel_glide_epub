@@ -275,7 +275,7 @@ Uint8List _buildNestedOpfDeeperNavEpub() {
 }
 
 /// Nav-point sources of [bookRef], in table-of-contents order.
-List<String?> _navSources(EpubBookRef bookRef) =>
+List<String?> _readNavSources(EpubBookRef bookRef) =>
     bookRef.schema.navigation.navMap.points
         .map((EpubNavigationPoint point) => point.content.source)
         .toList();
@@ -296,7 +296,7 @@ void main() {
           maxEntryBytes: null,
         );
 
-        expect(_navSources(bookRef), <String>[
+        expect(_readNavSources(bookRef), <String>[
           'sub/xhtml/chapter1.xhtml',
           'sub/xhtml/chapter2.xhtml',
         ]);
@@ -332,7 +332,7 @@ void main() {
         );
 
         expect(
-          _navSources(bookRef),
+          _readNavSources(bookRef),
           <String>['chapter1.xhtml', 'chapter2.xhtml'],
         );
 
@@ -362,7 +362,7 @@ void main() {
           maxEntryBytes: null,
         );
 
-        expect(_navSources(bookRef), <String>[
+        expect(_readNavSources(bookRef), <String>[
           'xhtml/chapter1.xhtml',
           'xhtml/chapter2.xhtml',
         ]);
@@ -421,7 +421,7 @@ void main() {
           maxEntryBytes: null,
         );
 
-        expect(_navSources(bookRef), <String>['chapter1.xhtml']);
+        expect(_readNavSources(bookRef), <String>['chapter1.xhtml']);
       },
     );
   });

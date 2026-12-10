@@ -12,7 +12,14 @@ class EpubChapter extends Equatable {
 
   final String title;
 
-  /// The decoded file name, a key of `EpubContent.html`.
+  /// The decoded file name the navigation links to, normally a key of
+  /// `EpubContent.html`.
+  ///
+  /// A link may name another kind of content document, an SVG page (a key of
+  /// `EpubContent.images`) or EPUB 2's DTBook or OEB 1 document, or an item
+  /// that is no content document, a page image in a manga say, whose
+  /// fallback [htmlContent] is. Either way this is the name the link gave, so
+  /// it still matches the item the book put in its spine.
   final String contentFileName;
 
   /// The fragment after `#` in the navigation's link; null when it has none.

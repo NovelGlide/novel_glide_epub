@@ -12,7 +12,7 @@ final class ContentBytes {
 
   /// The bytes [content] holds, or null when it holds none, as for a file
   /// made with no content.
-  static ContentBytes? of(Object? content) => switch (content) {
+  static ContentBytes? wrap(Object? content) => switch (content) {
         final List<int> bytes => ContentBytes._(bytes.length, () => bytes),
         final InputStreamBase stream =>
           ContentBytes._(stream.length, stream.toUint8List),

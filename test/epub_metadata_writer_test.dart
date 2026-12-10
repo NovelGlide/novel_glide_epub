@@ -23,7 +23,7 @@ String _write(EpubMetadata meta, EpubVersion version) {
 /// Metadata holding only what a test names, every other list empty — the
 /// state `PackageReader.readMetadata` produces for an empty `<metadata>`
 /// element when nothing is named.
-EpubMetadata _metadata({
+EpubMetadata _buildMetadata({
   List<String> titles = const <String>[],
   List<EpubMetadataCreator> creators = const <EpubMetadataCreator>[],
   List<EpubMetadataContributor> contributors =
@@ -46,7 +46,7 @@ EpubMetadata _metadata({
 
 /// A single `<meta>` item written in [version]'s dialect.
 String _writeMeta(EpubMetadataMeta item, EpubVersion version) =>
-    _write(_metadata(metaItems: <EpubMetadataMeta>[item]), version);
+    _write(_buildMetadata(metaItems: <EpubMetadataMeta>[item]), version);
 
 void main() {
   group('const EpubMetadataWriter().writeMetadata structure', () {
@@ -54,7 +54,7 @@ void main() {
     // loop runs and contributes nothing, so the element comes out bare. It
     // still carries the two namespace declarations the rest of the OPF needs.
     test('TC-MDW-2 [Boundary]: empty lists write a bare element', () {
-      final String xml = _write(_metadata(), EpubVersion.epub2);
+      final String xml = _write(_buildMetadata(), EpubVersion.epub2);
 
       expect(xml, contains('xmlns:dc="http://purl.org/dc/elements/1.1/"'));
       expect(xml, contains('xmlns:opf="http://www.idpf.org/2007/opf"'));
@@ -103,7 +103,7 @@ void main() {
     // order — an EPUB with two titles keeps both.
     test('TC-MDW-5 [Scenario]: a repeated element writes once per entry', () {
       final String xml = _write(
-        _metadata(titles: <String>['NGE-SEED First', 'NGE-SEED Second']),
+        _buildMetadata(titles: <String>['NGE-SEED First', 'NGE-SEED Second']),
         EpubVersion.epub2,
       );
 
@@ -120,9 +120,10 @@ void main() {
     test('TC-MDW-6 [Equivalence]: descriptions are written one each, in order',
         () {
       final String two = _write(
-          _metadata(descriptions: <String>['NGE-SEED One', 'NGE-SEED Two']),
+          _buildMetadata(
+              descriptions: <String>['NGE-SEED One', 'NGE-SEED Two']),
           EpubVersion.epub2);
-      final String none = _write(_metadata(), EpubVersion.epub2);
+      final String none = _write(_buildMetadata(), EpubVersion.epub2);
 
       expect(
           two,
@@ -137,7 +138,7 @@ void main() {
     // the `opf` namespace, with the name as text.
     test('TC-MDW-7 [Scenario]: a creator writes role, file-as and text', () {
       final String xml = _write(
-        _metadata(creators: <EpubMetadataCreator>[
+        _buildMetadata(creators: <EpubMetadataCreator>[
           const EpubMetadataCreator(
               creator: 'NGE-SEED Author', role: 'aut', fileAs: 'SEED, NGE'),
         ]),
@@ -156,7 +157,7 @@ void main() {
         'TC-MDW-8 [Boundary]: a creator with no role or file-as writes only '
         'its text', () {
       final String xml = _write(
-        _metadata(creators: <EpubMetadataCreator>[
+        _buildMetadata(creators: <EpubMetadataCreator>[
           const EpubMetadataCreator(creator: 'NGE-SEED Author'),
         ]),
         EpubVersion.epub2,
@@ -170,7 +171,7 @@ void main() {
     test('TC-MDW-9 [Scenario]: a contributor writes role, file-as and text',
         () {
       final String xml = _write(
-        _metadata(contributors: <EpubMetadataContributor>[
+        _buildMetadata(contributors: <EpubMetadataContributor>[
           const EpubMetadataContributor(
               contributor: 'NGE-SEED Editor',
               role: 'edt',
@@ -190,7 +191,7 @@ void main() {
         'TC-MDW-10 [Boundary]: a contributor with no role or file-as writes '
         'only its text', () {
       final String xml = _write(
-        _metadata(contributors: <EpubMetadataContributor>[
+        _buildMetadata(contributors: <EpubMetadataContributor>[
           const EpubMetadataContributor(contributor: 'NGE-SEED Editor'),
         ]),
         EpubVersion.epub2,
@@ -201,10 +202,10 @@ void main() {
 
     // TC-MDW-11 [Equivalence partitioning]: `event` is the date's only
     // attribute, written into `opf` when present and skipped when not.
-    void dateCase(String? event, String opening) {
+    void defineDateCase(String? event, String opening) {
       test('TC-MDW-11 [Equivalence]: a date with event=$event', () {
         final String xml = _write(
-          _metadata(dates: <EpubMetadataDate>[
+          _buildMetadata(dates: <EpubMetadataDate>[
             EpubMetadataDate(date: '2026-09-21', event: event),
           ]),
           EpubVersion.epub2,
@@ -214,8 +215,8 @@ void main() {
       });
     }
 
-    dateCase('publication', '<dc:date opf:event="publication">');
-    dateCase(null, '<dc:date>');
+    defineDateCase('publication', '<dc:date opf:event="publication">');
+    defineDateCase(null, '<dc:date>');
 
     // TC-MDW-12 [Scenario/use-case]: an identifier's `id` is a plain
     // attribute while `scheme` is namespaced — the one element that mixes the
@@ -224,7 +225,7 @@ void main() {
         'TC-MDW-12 [Scenario]: an identifier writes a bare id and an opf '
         'scheme', () {
       final String xml = _write(
-        _metadata(identifiers: <EpubMetadataIdentifier>[
+        _buildMetadata(identifiers: <EpubMetadataIdentifier>[
           const EpubMetadataIdentifier(
               identifier: 'NGE-SEED-ID', id: 'etextno', scheme: 'URI'),
         ]),
@@ -239,10 +240,10 @@ void main() {
 
     // TC-MDW-13 [Boundary value]: both identifier attributes are independently
     // optional.
-    void identifierCase(String? id, String? scheme, String opening) {
+    void defineIdentifierCase(String? id, String? scheme, String opening) {
       test('TC-MDW-13 [Boundary]: identifier id=$id scheme=$scheme', () {
         final String xml = _write(
-          _metadata(identifiers: <EpubMetadataIdentifier>[
+          _buildMetadata(identifiers: <EpubMetadataIdentifier>[
             EpubMetadataIdentifier(
                 identifier: 'NGE-SEED-ID', id: id, scheme: scheme),
           ]),
@@ -253,9 +254,9 @@ void main() {
       });
     }
 
-    identifierCase('etextno', null, '<dc:identifier id="etextno">');
-    identifierCase(null, 'URI', '<dc:identifier opf:scheme="URI">');
-    identifierCase(null, null, '<dc:identifier>');
+    defineIdentifierCase('etextno', null, '<dc:identifier id="etextno">');
+    defineIdentifierCase(null, 'URI', '<dc:identifier opf:scheme="URI">');
+    defineIdentifierCase(null, null, '<dc:identifier>');
   });
 
   group('const EpubMetadataWriter().writeMetadata meta items', () {
@@ -272,7 +273,7 @@ void main() {
     // TC-MDW-15 [Boundary value]: `name` is optional and left off when
     // unset, but `content` is required by EPUB2 and always written — even
     // empty, which is how the reader records a `<meta>` that had none.
-    void epub2MetaCase(String? name, String content, String element) {
+    void defineEpub2MetaCase(String? name, String content, String element) {
       test('TC-MDW-15 [Boundary]: EPUB2 meta name=$name content="$content"',
           () {
         final String xml = _writeMeta(
@@ -282,9 +283,9 @@ void main() {
       });
     }
 
-    epub2MetaCase(null, 'cover-image', '<meta content="cover-image"/>');
-    epub2MetaCase('cover', '', '<meta name="cover" content=""/>');
-    epub2MetaCase(null, '', '<meta content=""/>');
+    defineEpub2MetaCase(null, 'cover-image', '<meta content="cover-image"/>');
+    defineEpub2MetaCase('cover', '', '<meta name="cover" content=""/>');
+    defineEpub2MetaCase(null, '', '<meta content=""/>');
 
     // TC-MDW-16 [Scenario/use-case]: EPUB3 `<meta>` is a different element
     // entirely — id/refines/property/scheme, none of them namespaced.

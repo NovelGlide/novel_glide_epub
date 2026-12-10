@@ -15,7 +15,7 @@ class BookCoverReader {
   const BookCoverReader();
 
   Future<images.Image?> readBookCover(EpubBookRef bookRef) async {
-    final EpubMetadataMeta? coverMetaItem = _coverMetaItemOf(bookRef);
+    final EpubMetadataMeta? coverMetaItem = _findCoverMetaItem(bookRef);
     if (coverMetaItem == null) {
       return null;
     }
@@ -25,14 +25,14 @@ class BookCoverReader {
     }
 
     final EpubManifestItem? coverManifestItem =
-        _manifestItemWithId(bookRef, coverMetaItem.content);
+        _findManifestItemById(bookRef, coverMetaItem.content);
     if (coverManifestItem == null) {
       throw EpubUnresolvedReferenceException(
           'Incorrect EPUB manifest: item with ID = "${coverMetaItem.content}" is missing.');
     }
 
     final EpubByteContentFileRef? coverImageContentFileRef =
-        _coverImageOf(bookRef, coverManifestItem.href);
+        _findImage(bookRef, coverManifestItem.href);
     if (coverImageContentFileRef == null) {
       throw EpubUnresolvedReferenceException(
           'Incorrect EPUB manifest: item with href = "${coverManifestItem.href}" is missing.');
@@ -56,13 +56,13 @@ class BookCoverReader {
   /// item flagged `properties="cover-image"` (or id `cover` / `cover-image`).
   Future<Uint8List?> readBookCoverBytes(EpubBookRef bookRef) async {
     final String? coverHref =
-        _coverHrefFromMetadata(bookRef) ?? _coverHrefFromManifest(bookRef);
+        _findCoverHrefInMetadata(bookRef) ?? _findCoverHrefInManifest(bookRef);
     if (coverHref == null) {
       return null;
     }
 
     final EpubByteContentFileRef? coverImageContentFileRef =
-        _coverImageOf(bookRef, coverHref);
+        _findImage(bookRef, coverHref);
     if (coverImageContentFileRef == null) {
       return null;
     }
@@ -81,42 +81,42 @@ class BookCoverReader {
 
   /// The image a manifest [href] names. The images map is keyed by decoded
   /// name, and the manifest href may be escaped.
-  EpubByteContentFileRef? _coverImageOf(EpubBookRef bookRef, String href) =>
+  EpubByteContentFileRef? _findImage(EpubBookRef bookRef, String href) =>
       bookRef.content.images[const ZipPathResolver().decodeHref(href)];
 
   /// The EPUB2 `<meta name="cover">`, whose content is a manifest item id.
-  EpubMetadataMeta? _coverMetaItemOf(EpubBookRef bookRef) =>
+  EpubMetadataMeta? _findCoverMetaItem(EpubBookRef bookRef) =>
       bookRef.schema.package.metadata.metaItems.firstWhereOrNull(
           (EpubMetadataMeta metaItem) =>
               metaItem.name?.toLowerCase() == 'cover');
 
-  EpubManifestItem? _manifestItemWithId(EpubBookRef bookRef, String id) =>
+  EpubManifestItem? _findManifestItemById(EpubBookRef bookRef, String id) =>
       bookRef.schema.package.manifest.items.firstWhereOrNull(
           (EpubManifestItem manifestItem) =>
               manifestItem.id.toLowerCase() == id.toLowerCase());
 
   /// EPUB2 cover href: a `<meta name="cover">` whose content is a manifest
   /// item id.
-  String? _coverHrefFromMetadata(EpubBookRef bookRef) {
-    final String? coverId = _coverMetaItemOf(bookRef)?.content;
+  String? _findCoverHrefInMetadata(EpubBookRef bookRef) {
+    final String? coverId = _findCoverMetaItem(bookRef)?.content;
     if (coverId == null || coverId.isEmpty) {
       return null;
     }
 
-    return _manifestItemWithId(bookRef, coverId)?.href;
+    return _findManifestItemById(bookRef, coverId)?.href;
   }
 
   /// EPUB3 cover href: a manifest image item flagged as the cover via
   /// `properties` (or a conventional `cover` / `cover-image` id).
-  String? _coverHrefFromManifest(EpubBookRef bookRef) =>
+  String? _findCoverHrefInManifest(EpubBookRef bookRef) =>
       bookRef.schema.package.manifest.items
           .firstWhereOrNull(_isCoverImageItem)
           ?.href;
 
   bool _isCoverImageItem(EpubManifestItem item) =>
-      _namesCover(item) && _isImage(item);
+      _hasCoverName(item) && _isImage(item);
 
-  bool _namesCover(EpubManifestItem item) =>
+  bool _hasCoverName(EpubManifestItem item) =>
       _isCoverName(item.id) || _isCoverName(item.properties);
 
   bool _isCoverName(String? value) {

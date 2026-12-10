@@ -30,7 +30,7 @@ class PackageReader {
 
   EpubGuide readGuide(XmlElement guideNode) {
     return EpubGuide(
-        items: _childrenNamed(guideNode, 'reference')
+        items: _findChildrenNamed(guideNode, 'reference')
             .map(_readGuideReference)
             .toUnmodifiableList());
   }
@@ -55,7 +55,7 @@ class PackageReader {
 
   EpubManifest readManifest(XmlElement manifestNode) {
     return EpubManifest(
-        items: _childrenNamed(manifestNode, 'item')
+        items: _findChildrenNamed(manifestNode, 'item')
             .map(_readManifestItem)
             .toUnmodifiableList());
   }
@@ -67,22 +67,27 @@ class PackageReader {
     final Map<String, String> attributes =
         _attributes.readAll(manifestItemNode);
     return EpubManifestItem(
-      id: _requireManifestItemValue(attributes, 'id', 'item ID'),
-      href: _requireManifestItemValue(attributes, 'href', 'item href'),
+      id: _requireManifestItemValue(_trimId(attributes['id']), 'item ID'),
+      href: _requireManifestItemValue(attributes['href'], 'item href'),
       mediaType: _requireManifestItemValue(
-          attributes, 'media-type', 'item media type'),
+          attributes['media-type'], 'item media type'),
       mediaOverlay: attributes['media-overlay'],
       requiredNamespace: attributes['required-namespace'],
       requiredModules: attributes['required-modules'],
-      fallback: attributes['fallback'],
+      fallback: _trimId(attributes['fallback']),
       fallbackStyle: attributes['fallback-style'],
       properties: attributes['properties'],
     );
   }
 
-  String _requireManifestItemValue(
-      Map<String, String> attributes, String name, String description) {
-    final String? value = attributes[name];
+  /// A manifest `id` is an XML `ID`, and a `fallback`, spine `toc` or `idref`
+  /// an `IDREF`. Both ignore the white space around their value, so
+  /// `id="ncx "` and `toc="ncx"` name the same item. Trimming where the
+  /// package is read keeps every later comparison, here and in the caller,
+  /// an exact one.
+  String? _trimId(String? value) => value?.trim();
+
+  String _requireManifestItemValue(String? value, String description) {
     if (value == null || value.isEmpty) {
       throw EpubMissingValueException(
           'Incorrect EPUB manifest: $description is missing');
@@ -91,36 +96,36 @@ class PackageReader {
   }
 
   EpubMetadata readMetadata(XmlElement metadataNode, EpubVersion epubVersion) {
-    List<String> textsOf(String localName) =>
-        _childrenNamed(metadataNode, localName)
+    List<String> readTexts(String localName) =>
+        _findChildrenNamed(metadataNode, localName)
             .map((XmlElement element) => element.innerText)
             .toUnmodifiableList();
 
     return EpubMetadata(
-      titles: textsOf('title'),
-      creators: _childrenNamed(metadataNode, 'creator')
+      titles: readTexts('title'),
+      creators: _findChildrenNamed(metadataNode, 'creator')
           .map(readMetadataCreator)
           .toUnmodifiableList(),
-      subjects: textsOf('subject'),
-      descriptions: textsOf('description'),
-      publishers: textsOf('publisher'),
-      contributors: _childrenNamed(metadataNode, 'contributor')
+      subjects: readTexts('subject'),
+      descriptions: readTexts('description'),
+      publishers: readTexts('publisher'),
+      contributors: _findChildrenNamed(metadataNode, 'contributor')
           .map(readMetadataContributor)
           .toUnmodifiableList(),
-      dates: _childrenNamed(metadataNode, 'date')
+      dates: _findChildrenNamed(metadataNode, 'date')
           .map(readMetadataDate)
           .toUnmodifiableList(),
-      types: textsOf('type'),
-      formats: textsOf('format'),
-      identifiers: _childrenNamed(metadataNode, 'identifier')
+      types: readTexts('type'),
+      formats: readTexts('format'),
+      identifiers: _findChildrenNamed(metadataNode, 'identifier')
           .map(readMetadataIdentifier)
           .toUnmodifiableList(),
-      sources: textsOf('source'),
-      languages: textsOf('language'),
-      relations: textsOf('relation'),
-      coverages: textsOf('coverage'),
-      rights: textsOf('rights'),
-      metaItems: _childrenNamed(metadataNode, 'meta')
+      sources: readTexts('source'),
+      languages: readTexts('language'),
+      relations: readTexts('relation'),
+      coverages: readTexts('coverage'),
+      rights: readTexts('rights'),
+      metaItems: _findChildrenNamed(metadataNode, 'meta')
           .map(
               (XmlElement metaNode) => _readMetadataMeta(metaNode, epubVersion))
           .toUnmodifiableList(),
@@ -136,7 +141,8 @@ class PackageReader {
         EpubVersion.epub3 => readMetadataMetaVersion3(metadataMetaNode),
       };
 
-  Iterable<XmlElement> _childrenNamed(XmlElement parent, String localName) =>
+  Iterable<XmlElement> _findChildrenNamed(
+          XmlElement parent, String localName) =>
       parent.children.whereType<XmlElement>().where(
           (XmlElement child) => child.name.local.toLowerCase() == localName);
 
@@ -253,16 +259,16 @@ class PackageReader {
     final String? pageProgression =
         spineNode.getAttribute('page-progression-direction');
     return EpubSpine(
-      tableOfContents: spineNode.getAttribute('toc'),
+      tableOfContents: _trimId(spineNode.getAttribute('toc')),
       ltr: (pageProgression == null) || pageProgression.toLowerCase() == 'ltr',
-      items: _childrenNamed(spineNode, 'itemref')
+      items: _findChildrenNamed(spineNode, 'itemref')
           .map(_readSpineItemRef)
           .toUnmodifiableList(),
     );
   }
 
   EpubSpineItemRef _readSpineItemRef(XmlElement spineItemNode) {
-    final String? idRefAttribute = spineItemNode.getAttribute('idref');
+    final String? idRefAttribute = _trimId(spineItemNode.getAttribute('idref'));
     if (idRefAttribute == null || idRefAttribute.isEmpty) {
       throw const EpubMissingValueException(
           'Incorrect EPUB spine: item ID ref is missing');
