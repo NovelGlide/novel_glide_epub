@@ -5,8 +5,10 @@
 // pins: how a navigation link is resolved against the content map (decoded,
 // in one lookup, with the anchor split off first), which navigation entries
 // yield no chapter, how a `_split_` family is gathered, the guard for a
-// link to a file the manifest never declared, and how a link to a non-XHTML
-// item, a manga page's image, is answered by the item's XHTML fallback.
+// link to a file the manifest never declared, how a link to a content
+// document that is not XHTML (an SVG page) stands for itself, and how a link
+// to an item that is no content document, a manga page's image, is answered
+// by the first content document on the item's fallback chain.
 //
 // The content map is keyed by DECODED file name, and the link is decoded the
 // same way, so a manifest and a navigation that spell one file differently —
@@ -127,6 +129,12 @@ const List<int> _pageImageBytes = <int>[0xFF, 0xD8, 0xFF, 0xD9];
 Map<String, String> get _pageDocuments => <String, String>{
       'OPS/xhtml/01.xhtml': seedXhtml('NGE-SEED-PAGE-1'),
       'OPS/xhtml/$_rawPage.xhtml': seedXhtml('NGE-SEED-PAGE-CJK'),
+      'OPS/images/01.svg': '<?xml version="1.0" encoding="UTF-8"?>'
+          '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1">'
+          '<title>NGE-SEED-PAGE-SVG</title></svg>',
+      'OPS/xhtml/01.dtbook':
+          '<dtbook><book>NGE-SEED-PAGE-DTBOOK</book></dtbook>',
+      'OPS/xhtml/01.oeb': '<html><body>NGE-SEED-PAGE-OEB1</body></html>',
       'OPS/xhtml/x_split_000.xhtml': seedXhtml('NGE-SEED-PAGE-SPLIT-000'),
       'OPS/xhtml/x_split_001.xhtml': seedXhtml('NGE-SEED-PAGE-SPLIT-001'),
     };
@@ -677,6 +685,85 @@ void main() {
       expect(html, contains('NGE-SEED-PAGE-SPLIT-001'));
     });
 
+    // TC-CHR-16 [Regression]: an SVG Content Document may sit in the spine
+    // with no fallback, and the navigation may link it. It is a content
+    // document itself, so the chapter is that file, named by the link, and
+    // its text is the SVG's markup. IDPF's `svg-in-spine` and
+    // `sous-le-vent_svg-in-spine` are such books. The SVG stays an image of
+    // the book, not an `html` entry.
+    for (final bool epub3 in <bool>[false, true]) {
+      test(
+          'TC-CHR-16 [Regression]: an EPUB ${epub3 ? 3 : 2} link to an SVG '
+          'page is a chapter of that page', () async {
+        final String items = _item('p01', 'images/01.svg', 'image/svg+xml');
+        final EpubBookRef bookRef = await const EpubReader().openBook(
+          epub3
+              ? _buildImagePagesEpub3Book(
+                  pageItems: items, navHref: '../images/01.svg')
+              : _buildImagePagesEpub2Book(
+                  pageItems: items, ncxSrcs: <String>['../images/01.svg#top']),
+          maxEntryBytes: null,
+        );
+
+        final EpubChapterRef chapter = (await bookRef.getChapters()).single;
+
+        expect(bookRef.content.html.keys, isNot(contains('images/01.svg')));
+        expect(bookRef.content.images.keys, <String>['images/01.svg']);
+        expect(chapter.contentFileName, 'images/01.svg');
+        expect(chapter.epubTextContentFileRef.fileName, 'images/01.svg');
+        expect(chapter.anchor, epub3 ? isNull : 'top');
+        expect(await chapter.readHtmlContent(), contains('NGE-SEED-PAGE-SVG'));
+      });
+    }
+
+    // TC-CHR-17 [Scenario/use-case]: a fallback chain may end on an SVG
+    // Content Document as well as on XHTML.
+    test(
+        'TC-CHR-17 [Scenario]: an image whose fallback chain ends on an SVG '
+        'page reads that page', () async {
+      final EpubBookRef bookRef = await const EpubReader().openBook(
+        _buildImagePagesEpub2Book(
+          pageItems:
+              _item('p01', 'images/01.jpg', 'image/jpeg', fallback: 'p01svg') +
+                  _item('p01svg', 'images/01.svg', 'image/svg+xml'),
+        ),
+        maxEntryBytes: null,
+      );
+
+      final EpubChapterRef chapter = (await bookRef.getChapters()).single;
+
+      expect(chapter.contentFileName, 'images/01.jpg');
+      expect(chapter.epubTextContentFileRef.fileName, 'images/01.svg');
+      expect(await chapter.readHtmlContent(), contains('NGE-SEED-PAGE-SVG'));
+    });
+
+    // TC-CHR-18 [Equivalence partitioning]: EPUB 2 also has DTBook and OEB 1
+    // documents as content documents; a link to either is a chapter of that
+    // file. Neither is an `html` entry.
+    for (final List<String> row in <List<String>>[
+      <String>['application/x-dtbook+xml', 'xhtml/01.dtbook', 'DTBOOK'],
+      <String>['text/x-oeb1-document', 'xhtml/01.oeb', 'OEB1'],
+    ]) {
+      test(
+          'TC-CHR-18 [Equivalence partitioning]: a link to a ${row[0]} '
+          'document is a chapter of that file', () async {
+        final EpubBookRef bookRef = await const EpubReader().openBook(
+          _buildImagePagesEpub2Book(
+            pageItems: _item('p01', row[1], row[0]),
+            ncxSrcs: <String>[row[1].replaceFirst('xhtml/', '')],
+          ),
+          maxEntryBytes: null,
+        );
+
+        final EpubChapterRef chapter = (await bookRef.getChapters()).single;
+
+        expect(bookRef.content.html, isEmpty);
+        expect(chapter.contentFileName, row[1]);
+        expect(await chapter.readHtmlContent(),
+            contains('NGE-SEED-PAGE-${row[2]}'));
+      });
+    }
+
     // TC-CHR-13 [Error guessing]: a link to a declared item that has no XHTML
     // to show — no fallback, one naming no item, one that ends on another
     // image, or a ring of fallbacks — is refused, as a link to an undeclared
@@ -695,7 +782,7 @@ void main() {
     unusableFallbacks.forEach((String shape, String pageItems) {
       test(
           'TC-CHR-13 [Error guessing]: a link to an image with $shape is '
-          'refused as having no XHTML', () async {
+          'refused as having no content document', () async {
         final EpubBookRef bookRef = await const EpubReader().openBook(
           _buildImagePagesEpub2Book(pageItems: pageItems + _pageXhtmlItem),
           maxEntryBytes: null,
@@ -707,7 +794,7 @@ void main() {
             (EpubUnresolvedReferenceException e) => e.message,
             'message',
             'Incorrect EPUB manifest: item with href = "images/01.jpg" has '
-                'no XHTML document to show.',
+                'no content document to show.',
           )),
         );
       });

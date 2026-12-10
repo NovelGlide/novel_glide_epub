@@ -595,6 +595,38 @@ void main() {
       expect(await image.readContent(), equals(seedPngBytes()));
     });
 
+    // TC-REF-31 [Scenario/use-case]: `asTextFile` gives the same entry as a
+    // text ref, so a file the manifest types as binary (an SVG page) can be
+    // read as the text it is. The view is equal to a ref made so, keeps the
+    // fields, and reads what the original's bytes decode to.
+    test(
+        'TC-REF-31 [Scenario]: a byte ref viewed as text keeps its fields '
+        'and reads as text', () async {
+      final EpubBookRef bookRef =
+          await const EpubReader().openBook(seedArchive(), maxEntryBytes: null);
+      final EpubByteContentFileRef style = EpubByteContentFileRef(
+        epubArchive: Archive(),
+        contentDirectoryPath: bookRef.schema.contentDirectoryPath,
+        fileName: 'style.css',
+        contentMimeType: 'text/css',
+        contentType: EpubContentType.css,
+      );
+      final EpubTextContentFileRef stylesheet =
+          bookRef.content.css['style.css']!;
+
+      final EpubTextContentFileRef view = stylesheet.asTextFile();
+
+      expect(view, equals(stylesheet));
+      expect(view, isA<EpubTextContentFileRef>());
+      expect(await view.readContentAsText(), 'body { color: #000; }');
+
+      final EpubTextContentFileRef fromBytes = style.asTextFile();
+      expect(fromBytes, isA<EpubTextContentFileRef>());
+      expect(fromBytes.fileName, 'style.css');
+      expect(fromBytes.contentType, EpubContentType.css);
+      expect(fromBytes.contentMimeType, 'text/css');
+    });
+
     // TC-REF-17 [Boundary value]: a zero-byte archive entry reads back as an
     // empty stream rather than as an error — the empty-file boundary of
     // `openContentStream`.
