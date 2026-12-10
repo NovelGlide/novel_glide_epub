@@ -118,7 +118,7 @@ class EpubBookRef extends Equatable {
   /// before any is read, too, for a file holding a list or made with
   /// `ArchiveFile.stream`.
   static Uint8List _copyHeld(ArchiveFile file, int? maxBytes) {
-    final ContentBytes? held = ContentBytes.of(file.content);
+    final ContentBytes? held = ContentBytes.wrap(file.content);
     final int length = held?.length ?? 0;
     if (maxBytes != null && length > maxBytes) {
       throw EpubArchiveTooLargeException('An entry holds $length bytes; the '

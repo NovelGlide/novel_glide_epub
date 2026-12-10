@@ -112,13 +112,13 @@ void _writeZip(String path, List<_ProbeEntry> entries, {int gap = 0}) {
 
 /// A MiB of random bytes. Data meant to show in a process's memory is
 /// random, not zeros: pages of zeros barely count towards it.
-List<int> _randomMib() {
+List<int> _generateRandomMib() {
   final Random random = Random(0x4E47);
   return List<int>.generate(_oneMib, (int i) => random.nextInt(256));
 }
 
 /// A raw-deflate stream of [length] zeros, built a MiB at a time.
-Uint8List _deflatedZeros(int length) {
+Uint8List _deflateZeros(int length) {
   final RawZLibFilter filter = RawZLibFilter.deflateFilter(raw: true);
   final BytesBuilder out = BytesBuilder(copy: false);
   final Uint8List block = Uint8List(_oneMib);
@@ -140,20 +140,20 @@ Uint8List _deflatedZeros(int length) {
 
 /// A readable one-chapter book with [audio] as `OEBPS/audio.mp3` in its
 /// manifest, and [extra] entries nothing in it points at.
-List<_ProbeEntry> _bookWithAudio(_ProbeEntry audio,
+List<_ProbeEntry> _buildBookWithAudio(_ProbeEntry audio,
     [List<_ProbeEntry> extra = const <_ProbeEntry>[]]) {
-  _ProbeEntry text(String name, String content) =>
+  _ProbeEntry buildTextEntry(String name, String content) =>
       _ProbeEntry(name, utf8.encode(content));
   return <_ProbeEntry>[
-    text('mimetype', 'application/epub+zip'),
-    text(
+    buildTextEntry('mimetype', 'application/epub+zip'),
+    buildTextEntry(
         'META-INF/container.xml',
         '<?xml version="1.0" encoding="UTF-8"?><container version="1.0" '
             'xmlns="urn:oasis:names:tc:opendocument:xmlns:container">'
             '<rootfiles><rootfile full-path="OEBPS/content.opf" '
             'media-type="application/oebps-package+xml"/></rootfiles>'
             '</container>'),
-    text(
+    buildTextEntry(
         'OEBPS/content.opf',
         '<?xml version="1.0" encoding="UTF-8"?><package '
             'xmlns="http://www.idpf.org/2007/opf" version="2.0" '
@@ -166,7 +166,7 @@ List<_ProbeEntry> _bookWithAudio(_ProbeEntry audio,
             'media-type="application/xhtml+xml"/><item id="audio" '
             'href="audio.mp3" media-type="audio/mpeg"/></manifest><spine '
             'toc="ncx"><itemref idref="ch1"/></spine></package>'),
-    text(
+    buildTextEntry(
         'OEBPS/toc.ncx',
         '<?xml version="1.0" encoding="UTF-8"?><ncx '
             'xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1">'
@@ -174,7 +174,8 @@ List<_ProbeEntry> _bookWithAudio(_ProbeEntry audio,
             '<navPoint id="np1" playOrder="1"><navLabel><text>One</text>'
             '</navLabel><content src="chapter1.xhtml"/></navPoint></navMap>'
             '</ncx>'),
-    text('OEBPS/chapter1.xhtml', '<html><body><p>NGE-SEED</p></body></html>'),
+    buildTextEntry(
+        'OEBPS/chapter1.xhtml', '<html><body><p>NGE-SEED</p></body></html>'),
     audio,
     ...extra,
   ];
@@ -203,7 +204,8 @@ Future<EpubBookRef> _openBomb(String path, int length) async {
       path,
       () => _writeZip(
           path,
-          _bookWithAudio(_ProbeEntry('OEBPS/audio.mp3', _deflatedZeros(length),
+          _buildBookWithAudio(_ProbeEntry(
+              'OEBPS/audio.mp3', _deflateZeros(length),
               method: 8, uncompressedSize: 1024))));
   return const EpubReader().openBookFile(path, maxEntryBytes: _maxEntryBytes);
 }
@@ -215,8 +217,9 @@ Future<EpubBookRef> _openBigAudio(String path, int? maxEntryBytes) {
       path,
       () => _writeZip(
           path,
-          _bookWithAudio(
-              _ProbeEntry('OEBPS/audio.mp3', _randomMib(), repeat: 200))));
+          _buildBookWithAudio(_ProbeEntry(
+              'OEBPS/audio.mp3', _generateRandomMib(),
+              repeat: 200))));
   return const EpubReader().openBookFile(path, maxEntryBytes: maxEntryBytes);
 }
 
@@ -286,15 +289,17 @@ void _writeRecordsOnlyZip(String path, int records) {
     ..closeSync();
 }
 
-/// The readable book of [_bookWithAudio] written to [path], its directory
+/// The readable book of [_buildBookWithAudio] written to [path], its directory
 /// followed by [records] more records the manifest does not list: each 46
 /// bytes and a distinct name of at most twelve, `x/` and up to seven digits,
 /// storing nothing, and pointing at the book's first local header, which no
 /// read of them reaches. The records are written a MiB at a time, so a
 /// million cost about 50 MiB of file and nothing close to it in memory.
 void _writeBookWithRecords(String path, int records) {
-  _writeZip(path,
-      _bookWithAudio(_ProbeEntry('OEBPS/audio.mp3', utf8.encode('NGE-SEED'))));
+  _writeZip(
+      path,
+      _buildBookWithAudio(
+          _ProbeEntry('OEBPS/audio.mp3', utf8.encode('NGE-SEED'))));
   final Uint8List book = File(path).readAsBytesSync();
   final ByteData end = ByteData.sublistView(book, book.length - 22);
   final int directoryOffset = end.getUint32(16, Endian.little);
@@ -339,8 +344,9 @@ Future<Future<Object?> Function()> _prepare(
     case <String>['file']:
       _build(
           path,
-          () => _writeZip(path,
-              <_ProbeEntry>[_ProbeEntry('x', _randomMib(), repeat: 128)]));
+          () => _writeZip(path, <_ProbeEntry>[
+                _ProbeEntry('x', _generateRandomMib(), repeat: 128)
+              ]));
       return () => const EpubReader().openBookFile(path, maxEntryBytes: null);
     // A readable book after a 1.5 GiB hole, opened from its file.
     case <String>['large']:
@@ -348,7 +354,7 @@ Future<Future<Object?> Function()> _prepare(
           path,
           () => _writeZip(
               path,
-              _bookWithAudio(
+              _buildBookWithAudio(
                   _ProbeEntry('OEBPS/audio.mp3', utf8.encode('NGE-SEED'))),
               gap: 1536 * _oneMib));
       return () => const EpubReader().openBookFile(path, maxEntryBytes: null);
@@ -358,7 +364,7 @@ Future<Future<Object?> Function()> _prepare(
           path,
           () => _writeZip(
               path,
-              _bookWithAudio(
+              _buildBookWithAudio(
                   _ProbeEntry('OEBPS/audio.mp3', utf8.encode('NGE-SEED')),
                   <_ProbeEntry>[
                     for (int i = 0; i < int.parse(count); i++)
@@ -410,8 +416,8 @@ Future<Future<Object?> Function()> _prepare(
           path,
           () => _writeZip(
               path,
-              _bookWithAudio(_ProbeEntry(
-                  'OEBPS/audio.mp3', _deflatedZeros(200 * _oneMib),
+              _buildBookWithAudio(_ProbeEntry(
+                  'OEBPS/audio.mp3', _deflateZeros(200 * _oneMib),
                   method: 8, uncompressedSize: 200 * _oneMib))));
       final EpubBookRef bookRef =
           await const EpubReader().openBookFile(path, maxEntryBytes: null);

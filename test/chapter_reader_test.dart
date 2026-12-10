@@ -28,7 +28,7 @@ const String _escapedChapter = '%E7%AC%AC%E4%B8%80%E7%AB%A0.xhtml';
 /// entry's name and the decoded key.
 const String _rawChapter = '第一章.xhtml';
 
-String _opf({required String manifestItems, required String spineItems}) =>
+String _buildOpf({required String manifestItems, required String spineItems}) =>
     '<?xml version="1.0" encoding="UTF-8"?>'
     '<package xmlns="http://www.idpf.org/2007/opf" version="2.0" '
     'unique-identifier="uid">'
@@ -39,7 +39,7 @@ String _opf({required String manifestItems, required String spineItems}) =>
     '<spine toc="ncx">$spineItems</spine>'
     '</package>';
 
-String _ncx(String navPoints) => '<?xml version="1.0" encoding="UTF-8"?>'
+String _buildNcx(String navPoints) => '<?xml version="1.0" encoding="UTF-8"?>'
     '<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1">'
     '<head><meta name="dtb:uid" content="urn:uuid:NGE-SEED-CHR"/></head>'
     '<docTitle><text>NGE-SEED Chapter Reader Book</text></docTitle>'
@@ -58,13 +58,13 @@ Uint8List _buildEpub2Book({
     buildEpubArchive(
       opfPath: 'OEBPS/content.opf',
       textEntries: <String, String>{
-        'OEBPS/content.opf': _opf(
+        'OEBPS/content.opf': _buildOpf(
           manifestItems: '$_ncxItem'
               '<item id="ch1" href="$manifestHref" '
               'media-type="application/xhtml+xml"/>',
           spineItems: '<itemref idref="ch1"/>',
         ),
-        'OEBPS/toc.ncx': _ncx(
+        'OEBPS/toc.ncx': _buildNcx(
           '<navPoint id="np-1" playOrder="1">'
           '<navLabel><text>NGE-SEED 第一章</text></navLabel>'
           '<content src="$ncxSrc"/>'
@@ -166,13 +166,13 @@ Uint8List _buildImagePagesEpub2Book({
     buildEpubArchive(
       opfPath: 'OPS/package.opf',
       textEntries: <String, String>{
-        'OPS/package.opf': _opf(
+        'OPS/package.opf': _buildOpf(
           manifestItems: _buildManifestItem(
                   'ncx', 'xhtml/toc.ncx', 'application/x-dtbncx+xml') +
               pageItems,
           spineItems: '<itemref idref="p01"/>',
         ),
-        'OPS/xhtml/toc.ncx': _ncx(<String>[
+        'OPS/xhtml/toc.ncx': _buildNcx(<String>[
           for (int i = 0; i < ncxSrcs.length; i++)
             _buildPageNavPoint(i, ncxSrcs[i]),
         ].join()),
@@ -261,13 +261,13 @@ void main() {
       final Uint8List bytes = buildEpubArchive(
         opfPath: 'OEBPS/content.opf',
         textEntries: <String, String>{
-          'OEBPS/content.opf': _opf(
+          'OEBPS/content.opf': _buildOpf(
             manifestItems: '$_ncxItem'
                 '<item id="ch1" href="chapter1.xhtml" '
                 'media-type="application/xhtml+xml"/>',
             spineItems: '<itemref idref="ch1"/>',
           ),
-          'OEBPS/toc.ncx': _ncx(
+          'OEBPS/toc.ncx': _buildNcx(
             '<navPoint id="np-1" playOrder="1">'
             '<navLabel><text>NGE-SEED Ghost Chapter</text></navLabel>'
             '<content src="ghost.xhtml"/>'
@@ -297,7 +297,7 @@ void main() {
       final Uint8List bytes = buildEpubArchive(
         opfPath: 'OEBPS/content.opf',
         textEntries: <String, String>{
-          'OEBPS/content.opf': _opf(
+          'OEBPS/content.opf': _buildOpf(
             manifestItems: '$_ncxItem'
                 '<item id="ch1" href="chapter1.xhtml" '
                 'media-type="application/xhtml+xml"/>'
@@ -305,7 +305,7 @@ void main() {
                 'media-type="application/xhtml+xml"/>',
             spineItems: '<itemref idref="ch1"/>',
           ),
-          'OEBPS/toc.ncx': _ncx(
+          'OEBPS/toc.ncx': _buildNcx(
             '<navPoint id="np-1" playOrder="1">'
             '<navLabel><text>NGE-SEED Chapter One</text></navLabel>'
             '<content src="chapter1.xhtml"/>'
@@ -390,7 +390,7 @@ void main() {
       final Uint8List bytes = buildEpubArchive(
         opfPath: 'OEBPS/content.opf',
         textEntries: <String, String>{
-          'OEBPS/content.opf': _opf(
+          'OEBPS/content.opf': _buildOpf(
             manifestItems: '$_ncxItem'
                 '<item id="ch1" href="$_escapedChapter" '
                 'media-type="application/xhtml+xml"/>'
@@ -398,7 +398,7 @@ void main() {
                 'media-type="application/xhtml+xml"/>',
             spineItems: '<itemref idref="ch1"/><itemref idref="ch2"/>',
           ),
-          'OEBPS/toc.ncx': _ncx(
+          'OEBPS/toc.ncx': _buildNcx(
             '<navPoint id="np-1" playOrder="1">'
             '<navLabel><text>NGE-SEED Label One</text></navLabel>'
             '<navLabel><text>NGE-SEED Label Two</text></navLabel>'
@@ -451,11 +451,11 @@ void main() {
       final Uint8List bytes = buildEpubArchive(
         opfPath: 'OEBPS/content.opf',
         textEntries: <String, String>{
-          'OEBPS/content.opf': _opf(
+          'OEBPS/content.opf': _buildOpf(
             manifestItems: '$_ncxItem$htmlItems',
             spineItems: '<itemref idref="item0"/>',
           ),
-          'OEBPS/toc.ncx': _ncx(
+          'OEBPS/toc.ncx': _buildNcx(
             '<navPoint id="np-1" playOrder="1">'
             '<navLabel><text>NGE-SEED Split Chapter</text></navLabel>'
             '<content src="part_split_000.xhtml"/>'
@@ -783,14 +783,14 @@ void main() {
         buildEpubArchive(
           opfPath: 'OEBPS/content.opf',
           textEntries: <String, String>{
-            'OEBPS/content.opf': _opf(
+            'OEBPS/content.opf': _buildOpf(
               manifestItems: '<item id="ncx " href="toc.ncx" '
                   'media-type="application/x-dtbncx+xml"/>'
                   '<item id=" ch1" href="$_rawChapter" '
                   'media-type="$_xhtmlType"/>',
               spineItems: '<itemref idref="ch1"/>',
             ),
-            'OEBPS/toc.ncx': _ncx(_buildPageNavPoint(0, _rawChapter)),
+            'OEBPS/toc.ncx': _buildNcx(_buildPageNavPoint(0, _rawChapter)),
             'OEBPS/$_rawChapter': seedXhtml('NGE-SEED-ID-SPACES-CH1'),
           },
         ),

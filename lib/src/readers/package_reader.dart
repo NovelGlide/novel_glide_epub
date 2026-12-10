@@ -30,7 +30,7 @@ class PackageReader {
 
   EpubGuide readGuide(XmlElement guideNode) {
     return EpubGuide(
-        items: _childrenNamed(guideNode, 'reference')
+        items: _findChildrenNamed(guideNode, 'reference')
             .map(_readGuideReference)
             .toUnmodifiableList());
   }
@@ -55,7 +55,7 @@ class PackageReader {
 
   EpubManifest readManifest(XmlElement manifestNode) {
     return EpubManifest(
-        items: _childrenNamed(manifestNode, 'item')
+        items: _findChildrenNamed(manifestNode, 'item')
             .map(_readManifestItem)
             .toUnmodifiableList());
   }
@@ -96,36 +96,36 @@ class PackageReader {
   }
 
   EpubMetadata readMetadata(XmlElement metadataNode, EpubVersion epubVersion) {
-    List<String> textsOf(String localName) =>
-        _childrenNamed(metadataNode, localName)
+    List<String> readTexts(String localName) =>
+        _findChildrenNamed(metadataNode, localName)
             .map((XmlElement element) => element.innerText)
             .toUnmodifiableList();
 
     return EpubMetadata(
-      titles: textsOf('title'),
-      creators: _childrenNamed(metadataNode, 'creator')
+      titles: readTexts('title'),
+      creators: _findChildrenNamed(metadataNode, 'creator')
           .map(readMetadataCreator)
           .toUnmodifiableList(),
-      subjects: textsOf('subject'),
-      descriptions: textsOf('description'),
-      publishers: textsOf('publisher'),
-      contributors: _childrenNamed(metadataNode, 'contributor')
+      subjects: readTexts('subject'),
+      descriptions: readTexts('description'),
+      publishers: readTexts('publisher'),
+      contributors: _findChildrenNamed(metadataNode, 'contributor')
           .map(readMetadataContributor)
           .toUnmodifiableList(),
-      dates: _childrenNamed(metadataNode, 'date')
+      dates: _findChildrenNamed(metadataNode, 'date')
           .map(readMetadataDate)
           .toUnmodifiableList(),
-      types: textsOf('type'),
-      formats: textsOf('format'),
-      identifiers: _childrenNamed(metadataNode, 'identifier')
+      types: readTexts('type'),
+      formats: readTexts('format'),
+      identifiers: _findChildrenNamed(metadataNode, 'identifier')
           .map(readMetadataIdentifier)
           .toUnmodifiableList(),
-      sources: textsOf('source'),
-      languages: textsOf('language'),
-      relations: textsOf('relation'),
-      coverages: textsOf('coverage'),
-      rights: textsOf('rights'),
-      metaItems: _childrenNamed(metadataNode, 'meta')
+      sources: readTexts('source'),
+      languages: readTexts('language'),
+      relations: readTexts('relation'),
+      coverages: readTexts('coverage'),
+      rights: readTexts('rights'),
+      metaItems: _findChildrenNamed(metadataNode, 'meta')
           .map(
               (XmlElement metaNode) => _readMetadataMeta(metaNode, epubVersion))
           .toUnmodifiableList(),
@@ -141,7 +141,8 @@ class PackageReader {
         EpubVersion.epub3 => readMetadataMetaVersion3(metadataMetaNode),
       };
 
-  Iterable<XmlElement> _childrenNamed(XmlElement parent, String localName) =>
+  Iterable<XmlElement> _findChildrenNamed(
+          XmlElement parent, String localName) =>
       parent.children.whereType<XmlElement>().where(
           (XmlElement child) => child.name.local.toLowerCase() == localName);
 
@@ -260,7 +261,7 @@ class PackageReader {
     return EpubSpine(
       tableOfContents: _trimId(spineNode.getAttribute('toc')),
       ltr: (pageProgression == null) || pageProgression.toLowerCase() == 'ltr',
-      items: _childrenNamed(spineNode, 'itemref')
+      items: _findChildrenNamed(spineNode, 'itemref')
           .map(_readSpineItemRef)
           .toUnmodifiableList(),
     );

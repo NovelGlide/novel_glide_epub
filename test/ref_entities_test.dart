@@ -29,7 +29,8 @@ const String _manifestItems = '<item id="ncx" href="toc.ncx" '
     '<item id="cover" href="cover.png" media-type="image/png"/>'
     '<item id="font" href="body.ttf" media-type="font/truetype"/>';
 
-String _opf({String manifestItems = _manifestItems, String coverMeta = ''}) =>
+String _buildOpf(
+        {String manifestItems = _manifestItems, String coverMeta = ''}) =>
     '<?xml version="1.0" encoding="UTF-8"?>'
     '<package xmlns="http://www.idpf.org/2007/opf" version="2.0" '
     'unique-identifier="uid">'
@@ -43,7 +44,8 @@ String _opf({String manifestItems = _manifestItems, String coverMeta = ''}) =>
     '<spine toc="ncx"><itemref idref="ch1"/></spine>'
     '</package>';
 
-String _ncx({String navPoints = ''}) => '<?xml version="1.0" encoding="UTF-8"?>'
+String _buildNcx({String navPoints = ''}) =>
+    '<?xml version="1.0" encoding="UTF-8"?>'
     '<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1">'
     '<head><meta name="dtb:uid" content="urn:uuid:NGE-SEED-REF"/></head>'
     '<docTitle><text>NGE-SEED Ref Book</text></docTitle>'
@@ -60,8 +62,8 @@ Uint8List seedArchive({String chapterBody = 'NGE-SEED-CH1'}) =>
     buildEpubArchive(
       opfPath: 'OEBPS/content.opf',
       textEntries: <String, String>{
-        'OEBPS/content.opf': _opf(),
-        'OEBPS/toc.ncx': _ncx(),
+        'OEBPS/content.opf': _buildOpf(),
+        'OEBPS/toc.ncx': _buildNcx(),
         'OEBPS/chapter1.xhtml': seedXhtml(chapterBody),
         'OEBPS/style.css': 'body { color: #000; }',
       },
@@ -77,7 +79,7 @@ Uint8List seedArchive({String chapterBody = 'NGE-SEED-CH1'}) =>
 Uint8List seedSplitChapterArchive() => buildEpubArchive(
       opfPath: 'OEBPS/content.opf',
       textEntries: <String, String>{
-        'OEBPS/content.opf': _opf(
+        'OEBPS/content.opf': _buildOpf(
           manifestItems: '<item id="ncx" href="toc.ncx" '
               'media-type="application/x-dtbncx+xml"/>'
               '<item id="p0" href="part_split_000.xhtml" '
@@ -85,7 +87,7 @@ Uint8List seedSplitChapterArchive() => buildEpubArchive(
               '<item id="p1" href="part_split_001.xhtml" '
               'media-type="application/xhtml+xml"/>',
         ),
-        'OEBPS/toc.ncx': _ncx(
+        'OEBPS/toc.ncx': _buildNcx(
           navPoints: '<navPoint id="np-1" playOrder="1">'
               '<navLabel><text>NGE-SEED Split Chapter</text></navLabel>'
               '<content src="part_split_000.xhtml"/>'
@@ -252,10 +254,10 @@ void main() {
       final Uint8List bytes = buildEpubArchive(
         opfPath: 'OEBPS/content.opf',
         textEntries: <String, String>{
-          'OEBPS/content.opf': _opf(
+          'OEBPS/content.opf': _buildOpf(
             coverMeta: '<meta name="cover" content="cover"/>',
           ),
-          'OEBPS/toc.ncx': _ncx(),
+          'OEBPS/toc.ncx': _buildNcx(),
           'OEBPS/chapter1.xhtml': seedXhtml('NGE-SEED-CH1'),
           'OEBPS/style.css': 'body { color: #000; }',
         },
@@ -292,13 +294,13 @@ void main() {
       final Uint8List bytes = buildEpubArchive(
         opfPath: 'OEBPS/content.opf',
         textEntries: <String, String>{
-          'OEBPS/content.opf': _opf(
+          'OEBPS/content.opf': _buildOpf(
             manifestItems: '<item id="ncx" href="toc.ncx" '
                 'media-type="application/x-dtbncx+xml"/>'
                 '<item id="ch1" href="chapter1.xhtml" '
                 'media-type="application/xhtml+xml"/>',
           ),
-          'OEBPS/toc.ncx': _ncx(),
+          'OEBPS/toc.ncx': _buildNcx(),
           'OEBPS/chapter1.xhtml': seedXhtml('NGE-SEED-CH1'),
         },
       );
@@ -457,11 +459,11 @@ void main() {
           buildEpubArchive(
             opfPath: 'OEBPS/content.opf',
             textEntries: <String, String>{
-              'OEBPS/content.opf': _opf(
+              'OEBPS/content.opf': _buildOpf(
                   manifestItems: '$_manifestItems<item id="gone" '
                       'href="NGE-SEED-missing.xhtml" '
                       'media-type="application/xhtml+xml"/>'),
-              'OEBPS/toc.ncx': _ncx(),
+              'OEBPS/toc.ncx': _buildNcx(),
               'OEBPS/chapter1.xhtml': seedXhtml('NGE-SEED-CH1'),
             },
           ),
@@ -636,14 +638,14 @@ void main() {
       final Uint8List bytes = buildEpubArchive(
         opfPath: 'OEBPS/content.opf',
         textEntries: <String, String>{
-          'OEBPS/content.opf': _opf(
+          'OEBPS/content.opf': _buildOpf(
             manifestItems: '<item id="ncx" href="toc.ncx" '
                 'media-type="application/x-dtbncx+xml"/>'
                 '<item id="ch1" href="chapter1.xhtml" '
                 'media-type="application/xhtml+xml"/>'
                 '<item id="css" href="style.css" media-type="text/css"/>',
           ),
-          'OEBPS/toc.ncx': _ncx(),
+          'OEBPS/toc.ncx': _buildNcx(),
           'OEBPS/chapter1.xhtml': seedXhtml('NGE-SEED-CH1'),
           'OEBPS/style.css': '',
         },
@@ -736,14 +738,15 @@ void main() {
           await const EpubReader().openBook(seedArchive(), maxEntryBytes: null);
       final EpubTextContentFileRef chapter =
           bookRef.content.html['chapter1.xhtml']!;
-      ArchiveFile streamed() => ArchiveFile.stream(
+      ArchiveFile buildStreamedFile() => ArchiveFile.stream(
           'OEBPS/chapter1.xhtml', 3, InputStream(<int>[0x4E, 0x47, 0x45]));
 
-      expect(streamed().content, isA<InputStream>());
-      expect(chapter.openContentStream(streamed()), <int>[0x4E, 0x47, 0x45]);
+      expect(buildStreamedFile().content, isA<InputStream>());
+      expect(chapter.openContentStream(buildStreamedFile()),
+          <int>[0x4E, 0x47, 0x45]);
       expect(
           await EpubBookRef(
-            epubArchive: Archive()..addFile(streamed()),
+            epubArchive: Archive()..addFile(buildStreamedFile()),
             title: bookRef.title,
             authorList: bookRef.authorList,
             schema: bookRef.schema,
@@ -804,8 +807,8 @@ void main() {
       final Uint8List bytes = buildEpubArchive(
         opfPath: 'OEBPS/content.opf',
         textEntries: <String, String>{
-          'OEBPS/content.opf': _opf(),
-          'OEBPS/toc.ncx': _ncx(
+          'OEBPS/content.opf': _buildOpf(),
+          'OEBPS/toc.ncx': _buildNcx(
             navPoints: '<navPoint id="np-1" playOrder="1">'
                 '<navLabel><text>NGE-SEED Chapter One</text></navLabel>'
                 '<content src="chapter1.xhtml"/>'
@@ -928,7 +931,7 @@ void main() {
       final Uint8List bytes = buildEpubArchive(
         opfPath: 'OEBPS/content.opf',
         textEntries: <String, String>{
-          'OEBPS/content.opf': _opf(
+          'OEBPS/content.opf': _buildOpf(
             manifestItems: '<item id="ncx" href="toc.ncx" '
                 'media-type="application/x-dtbncx+xml"/>'
                 '<item id="ch1" href="chapter1.xhtml" '
@@ -957,12 +960,12 @@ void main() {
     test(
         'TC-REF-25 [Error guessing]: differing subChapters yields a '
         'differing hashCode', () async {
-      Future<EpubChapterRef> chapterWithSubLabel(String label) async {
+      Future<EpubChapterRef> readChapterWithSubLabel(String label) async {
         final Uint8List bytes = buildEpubArchive(
           opfPath: 'OEBPS/content.opf',
           textEntries: <String, String>{
-            'OEBPS/content.opf': _opf(),
-            'OEBPS/toc.ncx': _ncx(
+            'OEBPS/content.opf': _buildOpf(),
+            'OEBPS/toc.ncx': _buildNcx(
               navPoints: '<navPoint id="np-1" playOrder="1">'
                   '<navLabel><text>NGE-SEED Chapter One</text></navLabel>'
                   '<content src="chapter1.xhtml"/>'
@@ -983,8 +986,10 @@ void main() {
         return openSingleChapter(bytes);
       }
 
-      final EpubChapterRef a = await chapterWithSubLabel('NGE-SEED Sub One');
-      final EpubChapterRef b = await chapterWithSubLabel('NGE-SEED Sub Two');
+      final EpubChapterRef a =
+          await readChapterWithSubLabel('NGE-SEED Sub One');
+      final EpubChapterRef b =
+          await readChapterWithSubLabel('NGE-SEED Sub Two');
 
       expect(a.hashCode, isNot(equals(b.hashCode)));
     });

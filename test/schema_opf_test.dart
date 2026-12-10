@@ -616,7 +616,7 @@ void main() {
     // TC-OPF-12 [Boundary value]: all-empty lists are the state the reader
     // produces for an OPF whose `<metadata>` is empty, and they hash.
     test('TC-OPF-12 [Boundary]: fully empty lists still hash and compare', () {
-      EpubMetadata empty() => seedMetadata(
+      EpubMetadata buildEmptyMetadata() => seedMetadata(
             titles: <String>[],
             creators: <EpubMetadataCreator>[],
             subjects: <String>[],
@@ -635,9 +635,10 @@ void main() {
             metaItems: <EpubMetadataMeta>[],
           );
 
-      expect(empty(), equals(empty()));
-      expect(empty().hashCode, equals(empty().hashCode));
-      expectDistinct(empty(), seedMetadata());
+      expect(buildEmptyMetadata(), equals(buildEmptyMetadata()));
+      expect(
+          buildEmptyMetadata().hashCode, equals(buildEmptyMetadata().hashCode));
+      expectDistinct(buildEmptyMetadata(), seedMetadata());
     });
   });
 

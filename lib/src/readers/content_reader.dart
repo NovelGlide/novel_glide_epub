@@ -42,10 +42,10 @@ class ContentReader {
     for (final EpubContentFileRef contentFile in allFiles.values) {
       switch (contentFile) {
         case EpubTextContentFileRef():
-          _textBucketOf(contentFile.contentType,
+          _findTextBucket(contentFile.contentType,
               html: html, css: css)?[contentFile.fileName] = contentFile;
         case EpubByteContentFileRef():
-          _byteBucketOf(contentFile.contentType,
+          _findByteBucket(contentFile.contentType,
               images: images,
               fonts: fonts)?[contentFile.fileName] = contentFile;
       }
@@ -102,7 +102,7 @@ class ContentReader {
 
   /// The named bucket a text file also belongs in, or null when the type has
   /// no bucket of its own and is reachable only through `allFiles`.
-  Map<String, EpubTextContentFileRef>? _textBucketOf(
+  Map<String, EpubTextContentFileRef>? _findTextBucket(
       EpubContentType contentType,
       {required Map<String, EpubTextContentFileRef> html,
       required Map<String, EpubTextContentFileRef> css}) {
@@ -118,7 +118,7 @@ class ContentReader {
 
   /// The named bucket a byte file also belongs in, or null when the type has
   /// no bucket of its own and is reachable only through `allFiles`.
-  Map<String, EpubByteContentFileRef>? _byteBucketOf(
+  Map<String, EpubByteContentFileRef>? _findByteBucket(
       EpubContentType contentType,
       {required Map<String, EpubByteContentFileRef> images,
       required Map<String, EpubByteContentFileRef> fonts}) {

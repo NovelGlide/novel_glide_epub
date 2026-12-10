@@ -42,7 +42,7 @@ void main() {
 
   /// How many MiB the probe's peak memory grew by across the call
   /// [probeCase] is about, in a run whose fixture an earlier one built.
-  Future<int> peakGrowthMib(String probeCase) async {
+  Future<int> measurePeakGrowthMib(String probeCase) async {
     final Directory work = scratch.createTempSync('case');
     late ProcessResult result;
     for (int run = 0; run < 2; run++) {
@@ -59,7 +59,7 @@ void main() {
   test(
       'TC-MEM-1 [Scenario]: opening a file with a 128 MiB entry does not '
       'hold it', () async {
-    expect(await peakGrowthMib('file'), lessThan(32));
+    expect(await measurePeakGrowthMib('file'), lessThan(32));
   });
 
   // TC-MEM-6 [Scenario]: nothing about a file's size is held when it is
@@ -67,7 +67,7 @@ void main() {
   // one does.
   test('TC-MEM-6 [Scenario]: opening a 1.5 GiB file does not hold it',
       () async {
-    expect(await peakGrowthMib('large'), lessThan(32));
+    expect(await measurePeakGrowthMib('large'), lessThan(32));
   });
 
   // TC-MEM-7 [Scenario]: what opening holds for the central directory grows
@@ -79,7 +79,7 @@ void main() {
   test(
       'TC-MEM-7 [Scenario]: opening a book with 100,000 entries it does not '
       'list holds none of them', () async {
-    expect(await peakGrowthMib('entries:100000'), lessThan(16));
+    expect(await measurePeakGrowthMib('entries:100000'), lessThan(16));
   });
 
   // TC-MEM-9 [Scenario]: a file of nothing but records holds nothing for
@@ -90,7 +90,7 @@ void main() {
   test(
       'TC-MEM-9 [Scenario]: opening a file of nothing but 100,000 records '
       'holds none of them', () async {
-    expect(await peakGrowthMib('records:100000'), lessThan(16));
+    expect(await measurePeakGrowthMib('records:100000'), lessThan(16));
   });
 
   // TC-MEM-11 [Scenario]: what opening a readable book holds stays flat
@@ -102,7 +102,7 @@ void main() {
     test(
         'TC-MEM-11 [Scenario]: opening a book with $records more records '
         'holds none of them', () async {
-      expect(await peakGrowthMib('book-records:$records'), lessThan(16));
+      expect(await measurePeakGrowthMib('book-records:$records'), lessThan(16));
     }, timeout: const Timeout(Duration(minutes: 2)));
   }
 
@@ -114,7 +114,7 @@ void main() {
   test(
       'TC-MEM-4 [Scenario]: opening 4096 records that share one 128 KiB '
       'local header does not parse it', () async {
-    expect(await peakGrowthMib('shared'), lessThan(32));
+    expect(await measurePeakGrowthMib('shared'), lessThan(32));
   });
 
   // TC-MEM-2 [Scenario]: a bomb read is stopped at the limit the caller
@@ -126,7 +126,7 @@ void main() {
   for (final String bomb in <String>['bomb', 'bomb4g']) {
     test('TC-MEM-2 [Scenario]: reading a bomb ($bomb) is stopped at the limit',
         () async {
-      expect(await peakGrowthMib(bomb), lessThan(300));
+      expect(await measurePeakGrowthMib(bomb), lessThan(300));
     });
   }
 
@@ -138,7 +138,7 @@ void main() {
   test(
       'TC-MEM-3 [Scenario]: reading a 200 MiB content file as bytes holds '
       'it once', () async {
-    expect(await peakGrowthMib('read'), lessThan(250));
+    expect(await measurePeakGrowthMib('read'), lessThan(250));
   });
 
   // TC-MEM-8 [Scenario]: read with no limit, an honest entry is still held
@@ -149,7 +149,7 @@ void main() {
   test(
       'TC-MEM-8 [Scenario]: reading a 200 MiB content file with no limit '
       'holds it once', () async {
-    expect(await peakGrowthMib('read-unlimited'), lessThan(250));
+    expect(await measurePeakGrowthMib('read-unlimited'), lessThan(250));
   });
 
   // TC-MEM-10 [Scenario]: the same for a deflated entry, whose buffer is
@@ -160,7 +160,8 @@ void main() {
   test(
       'TC-MEM-10 [Scenario]: reading a 200 MiB deflated content file with no '
       'limit holds it once', () async {
-    expect(await peakGrowthMib('read-deflated-unlimited'), lessThan(250));
+    expect(
+        await measurePeakGrowthMib('read-deflated-unlimited'), lessThan(250));
   });
 
   // TC-MEM-5 [Scenario]: reads through one `EpubBookRef` do not add up. A
@@ -174,6 +175,6 @@ void main() {
   test(
       'TC-MEM-5 [Scenario]: reading a 200 MiB content file five times from '
       'one ref does not add the reads up', () async {
-    expect(await peakGrowthMib('reread'), lessThan(450));
+    expect(await measurePeakGrowthMib('reread'), lessThan(450));
   });
 }

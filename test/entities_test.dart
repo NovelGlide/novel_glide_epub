@@ -160,7 +160,7 @@ const Object unrelatedNumber = 42;
 /// Whether assertions are on, which is when Equatable's own `toString` would
 /// print every field. The `toString` tests below check it, so they cannot
 /// pass in a mode where the override is never what decides.
-bool assertionsEnabled() {
+bool hasAssertionsEnabled() {
   bool enabled = false;
   assert(() {
     enabled = true;
@@ -338,7 +338,7 @@ void main() {
       final EpubTextContentFile file =
           seedTextFile(content: 'NGE-SEED-BODY ' * 10000);
 
-      expect(assertionsEnabled(), isTrue);
+      expect(hasAssertionsEnabled(), isTrue);
       expect(
         file.toString(),
         'File name: NGE-SEED-chapter.xhtml, Content type: xhtml11, '
@@ -413,7 +413,7 @@ void main() {
       final EpubByteContentFile file =
           seedByteFile(content: List<int>.filled(100000, 7));
 
-      expect(assertionsEnabled(), isTrue);
+      expect(hasAssertionsEnabled(), isTrue);
       expect(
         file.toString(),
         'File name: NGE-SEED-cover.png, Content type: imagePng, '
@@ -542,7 +542,7 @@ void main() {
         },
       );
 
-      expect(assertionsEnabled(), isTrue);
+      expect(hasAssertionsEnabled(), isTrue);
       expect(
         content.toString(),
         'HTML: 1, CSS: 2, Images: 3, Fonts: 0, All files: 6',
@@ -852,7 +852,7 @@ void main() {
         coverImage: seedImage(7),
       );
 
-      expect(assertionsEnabled(), isTrue);
+      expect(hasAssertionsEnabled(), isTrue);
       expect(book.toString(), 'Title: NGE-SEED Book, Chapter count: 2');
     });
   });

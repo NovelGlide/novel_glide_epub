@@ -12,7 +12,7 @@
 //   * `_craftZip` writes the ZIP by hand, so an entry can declare any size in
 //     the central directory whatever it really holds, and a stored run of
 //     zeros is one zero-filled allocation rather than a copy.
-//   * `_rawDeflateOf` streams a raw-deflate encoder over a reused 1 MiB block
+//   * `_buildRawDeflate` streams a raw-deflate encoder over a reused 1 MiB block
 //     of zeros, so a 256 MiB payload compresses to about a quarter of a
 //     megabyte without ever being resident: the canonical bomb.
 //
@@ -20,7 +20,7 @@
 //   * In `_FileBytes`, `index < _windowStart` as `<=`, and
 //     `_windowStart + _window.length` as `-`. Either reloads the window more
 //     often than needed, from the same file, and returns the same bytes.
-//   * In `_centralDirectoryOf`, deleting `input.position = end + 4`. The
+//   * In `_readCentralDirectory`, deleting `input.position = end + 4`. The
 //     search that found the end record last read its signature, which leaves
 //     the position exactly there.
 //   * In `_BoundedInputStream`'s `position` setter, `v > _size` as `>=`,
@@ -82,9 +82,10 @@ const int _endOfCentralDirectoryLength = 22;
 
 /// Built on first use and shared, since each costs a pass over its whole
 /// inflated length.
-final Uint8List _deflateToEntryLimit = _rawDeflateOf(_maxEntryBytes);
-final Uint8List _deflateOneOverEntryLimit = _rawDeflateOf(_maxEntryBytes + 1);
-final Uint8List _deflateTo200Mib = _rawDeflateOf(200 * _oneMib);
+final Uint8List _deflateToEntryLimit = _buildRawDeflate(_maxEntryBytes);
+final Uint8List _deflateOneOverEntryLimit =
+    _buildRawDeflate(_maxEntryBytes + 1);
+final Uint8List _deflateTo200Mib = _buildRawDeflate(200 * _oneMib);
 
 /// One entry of a hand-crafted ZIP. [declaredUncompressedSize] goes into both
 /// headers verbatim and is free to lie about what [payload] inflates to.
@@ -188,14 +189,14 @@ Uint8List _craftZip(List<_CraftedZipEntry> entries) {
       ..setUint32(offset + 20, entry.storedLength, Endian.little)
       ..setUint32(
           offset + 24,
-          _zip64Marked(
+          _markZip64(
               entry.zip64UncompressedSize, entry.declaredUncompressedSize),
           Endian.little)
       ..setUint16(offset + 28, names[i].length, Endian.little)
       ..setUint16(offset + 30, entry.extraLength, Endian.little)
       ..setUint32(
           offset + 42,
-          _zip64Marked(entry.zip64LocalHeaderOffset, localHeaderOffsets[i]),
+          _markZip64(entry.zip64LocalHeaderOffset, localHeaderOffsets[i]),
           Endian.little);
     offset += _centralFileHeaderLength;
     bytes.setAll(offset, names[i]);
@@ -206,7 +207,7 @@ Uint8List _craftZip(List<_CraftedZipEntry> entries) {
 
   bytes.setAll(
     offset,
-    _endOfCentralDirectory(
+    _buildEndOfCentralDirectory(
       entryCount: entries.length,
       centralDirectoryLength: offset - centralDirectoryOffset,
       centralDirectoryOffset: centralDirectoryOffset,
@@ -215,7 +216,7 @@ Uint8List _craftZip(List<_CraftedZipEntry> entries) {
   return bytes;
 }
 
-Uint8List _endOfCentralDirectory({
+Uint8List _buildEndOfCentralDirectory({
   required int entryCount,
   required int centralDirectoryLength,
   required int centralDirectoryOffset,
@@ -233,7 +234,7 @@ Uint8List _endOfCentralDirectory({
 /// [extraLength] and [commentLength] zero bytes of extra field and comment,
 /// every one pointing at a local header at offset 0. Enough for the count,
 /// which reads nothing of a record but its signature and lengths.
-Uint8List _centralRecords(
+Uint8List _buildCentralRecords(
   int count, {
   int extraLength = 0,
   int commentLength = 0,
@@ -253,7 +254,7 @@ Uint8List _centralRecords(
 
 /// A raw-deflate stream of about [length] bytes that inflates to nothing:
 /// empty stored blocks, then a final one.
-List<int> _emptyDeflateBlocks(int length) {
+List<int> _buildEmptyDeflateBlocks(int length) {
   const List<int> emptyBlock = <int>[0x00, 0x00, 0x00, 0xFF, 0xFF];
   const List<int> lastEmptyBlock = <int>[0x01, 0x00, 0x00, 0xFF, 0xFF];
   return <int>[
@@ -276,9 +277,9 @@ void _writeZip64Extra(ByteData data, int at, List<int> sizes) {
   }
 }
 
-/// The length of a [_sharedStreamZip] with a [payloadLength]-byte stream and
+/// The length of a [_buildSharedStreamZip] with a [payloadLength]-byte stream and
 /// [recordCount] records without a zip64 extra field.
-int _sharedStreamZipLength(int payloadLength, int recordCount) =>
+int _calculateSharedStreamZipLength(int payloadLength, int recordCount) =>
     _localFileHeaderLength +
     1 +
     payloadLength +
@@ -294,7 +295,7 @@ int _sharedStreamZipLength(int payloadLength, int recordCount) =>
 /// carries that value in a zip64 extra field instead, its 32-bit field set
 /// to 0xFFFFFFFF. A zip64 value is written as its 64 raw bits, and
 /// `package:archive` reads it back as a signed value.
-Uint8List _sharedStreamZip({
+Uint8List _buildSharedStreamZip({
   required int method,
   required List<int> payload,
   required List<int> compressedSizes,
@@ -307,7 +308,7 @@ Uint8List _sharedStreamZip({
   ];
   final int extraLength = zip64Sizes.isEmpty ? 0 : 4 + 8 * zip64Sizes.length;
   final Uint8List bytes = Uint8List(
-      _sharedStreamZipLength(payload.length, compressedSizes.length) +
+      _calculateSharedStreamZipLength(payload.length, compressedSizes.length) +
           compressedSizes.length * extraLength);
   final ByteData data = ByteData.sublistView(bytes)
     ..setUint32(0, _localFileHeaderSignature, Endian.little)
@@ -327,10 +328,9 @@ Uint8List _sharedStreamZip({
       ..setUint16(at + 4, 20, Endian.little) // version made by
       ..setUint16(at + 6, 20, Endian.little) // version needed
       ..setUint16(at + 10, method, Endian.little)
-      ..setUint32(at + 20, _zip64Marked(zip64CompressedSize, compressedSize),
+      ..setUint32(at + 20, _markZip64(zip64CompressedSize, compressedSize),
           Endian.little)
-      ..setUint32(
-          at + 24, _zip64Marked(zip64UncompressedSize, 0), Endian.little)
+      ..setUint32(at + 24, _markZip64(zip64UncompressedSize, 0), Endian.little)
       ..setUint16(at + 28, 1, Endian.little) // name length
       ..setUint16(at + 30, extraLength, Endian.little)
       ..setUint32(at + 42, 0, Endian.little);
@@ -341,7 +341,7 @@ Uint8List _sharedStreamZip({
   }
   bytes.setAll(
     at,
-    _endOfCentralDirectory(
+    _buildEndOfCentralDirectory(
       entryCount: compressedSizes.length,
       centralDirectoryLength: at - directory,
       centralDirectoryOffset: directory,
@@ -352,12 +352,12 @@ Uint8List _sharedStreamZip({
 
 /// A record's 32-bit field: [plain], or 0xFFFFFFFF when [zip64Value] is
 /// given, which sends a reader to the zip64 extra field for it.
-int _zip64Marked(int? zip64Value, int plain) =>
+int _markZip64(int? zip64Value, int plain) =>
     zip64Value == null ? plain : 0xFFFFFFFF;
 
 /// Where the central-directory record of the entry [name] is in [zip], a
 /// `_craftZip` result.
-int _recordOf(Uint8List zip, String name) {
+int _findRecord(Uint8List zip, String name) {
   final ByteData data = ByteData.sublistView(zip);
   final List<int> nameBytes = utf8.encode(name);
   int record = data.getUint32(
@@ -377,24 +377,24 @@ int _recordOf(Uint8List zip, String name) {
 
 /// Where the local header the central-directory [record] points at is in
 /// [zip].
-int _localHeaderOf(Uint8List zip, int record) =>
+int _findLocalHeader(Uint8List zip, int record) =>
     ByteData.sublistView(zip).getUint32(record + 42, Endian.little);
 
 /// [count] central-directory records, every one of an empty entry whose
 /// local header is the one at offset 0, which has a name and an extra field
 /// of 65,535 bytes each: a third of a MiB of file, whose local header costs
 /// 128 KiB to parse each time a record leads to it.
-Uint8List _sharedLocalHeaderZip(int count) {
+Uint8List _buildSharedLocalHeaderZip(int count) {
   const int fieldLength = 0xFFFF;
   const int localLength = _localFileHeaderLength + 2 * fieldLength;
-  final Uint8List records = _centralRecords(count);
+  final Uint8List records = _buildCentralRecords(count);
   final Uint8List bytes =
       Uint8List(localLength + records.length + _endOfCentralDirectoryLength)
         ..fillRange(_localFileHeaderLength, localLength, 0x4E)
         ..setAll(localLength, records)
         ..setAll(
           localLength + records.length,
-          _endOfCentralDirectory(
+          _buildEndOfCentralDirectory(
             entryCount: count,
             centralDirectoryLength: records.length,
             centralDirectoryOffset: localLength,
@@ -410,13 +410,13 @@ Uint8List _sharedLocalHeaderZip(int count) {
 
 /// [zip], a `_craftZip` result, with [tail] added to the end of its central
 /// directory, and the end record's directory size grown to take it in.
-Uint8List _withDirectoryTail(Uint8List zip, List<int> tail) {
+Uint8List _appendDirectoryTail(Uint8List zip, List<int> tail) {
   final int end = zip.length - _endOfCentralDirectoryLength;
   final ByteData original = ByteData.sublistView(zip, end);
   return Uint8List.fromList(<int>[
     ...zip.sublist(0, end),
     ...tail,
-    ..._endOfCentralDirectory(
+    ..._buildEndOfCentralDirectory(
       entryCount: original.getUint16(10, Endian.little),
       centralDirectoryLength:
           original.getUint32(12, Endian.little) + tail.length,
@@ -430,7 +430,7 @@ Uint8List _withDirectoryTail(Uint8List zip, List<int> tail) {
 /// locator pointing at it, and an end record carrying [disk],
 /// [diskEntries], [size] and [offset]. Any of them at its maximum tells a
 /// reader to take the zip64 record's values instead; by default all are.
-Uint8List _withZip64EndRecord(
+Uint8List _addZip64EndRecord(
   Uint8List zip, {
   int disk = 0xFFFF,
   int diskEntries = 0xFFFF,
@@ -486,7 +486,7 @@ class _ZipBody {
 /// The body of [zip], a `_craftZip` result, laid out to start at [at] in
 /// another file: every record's local-header offset moved by [at]. The
 /// directory's place is given in that file.
-_ZipBody _bodyAt(Uint8List zip, int at) {
+_ZipBody _relocateBody(Uint8List zip, int at) {
   final int end = zip.length - _endOfCentralDirectoryLength;
   final ByteData original = ByteData.sublistView(zip, end);
   final int entryCount = original.getUint16(10, Endian.little);
@@ -513,16 +513,16 @@ _ZipBody _bodyAt(Uint8List zip, int at) {
 /// [zip], a `_craftZip` result, as it is laid out from [at] on in a file
 /// whose first [at] bytes no entry holds: its entries, their directory and
 /// its end record, moved up by [at].
-Uint8List _movedTo(Uint8List zip, int at) {
+Uint8List _moveTo(Uint8List zip, int at) {
   final _ZipBody(
     :Uint8List body,
     :int directoryOffset,
     :int directoryLength,
     :int entryCount
-  ) = _bodyAt(zip, at);
+  ) = _relocateBody(zip, at);
   return Uint8List.fromList(<int>[
     ...body,
-    ..._endOfCentralDirectory(
+    ..._buildEndOfCentralDirectory(
       entryCount: entryCount,
       centralDirectoryLength: directoryLength,
       centralDirectoryOffset: directoryOffset,
@@ -533,15 +533,15 @@ Uint8List _movedTo(Uint8List zip, int at) {
 /// [zip], a `_craftZip` result, after [gap] zero bytes that no entry holds.
 /// A `Uint8List` is zero-filled when it is made, so the gap costs no
 /// writing, and nothing reads it.
-Uint8List _afterGap(Uint8List zip, int gap) {
-  final Uint8List moved = _movedTo(zip, gap);
+Uint8List _prependGap(Uint8List zip, int gap) {
+  final Uint8List moved = _moveTo(zip, gap);
   return Uint8List(gap + moved.length)..setAll(gap, moved);
 }
 
 /// [zip], a `_craftZip` result without extra fields, with an extra field of
 /// [extraLength] zero bytes, an empty block's header repeated, and a comment
 /// of [commentLength] bytes added to every central-directory record.
-Uint8List _withRecordTrailers(
+Uint8List _addRecordTrailers(
   Uint8List zip, {
   required int extraLength,
   required int commentLength,
@@ -570,7 +570,7 @@ Uint8List _withRecordTrailers(
   return Uint8List.fromList(<int>[
     ...zip.sublist(0, directoryOffset),
     ...records,
-    ..._endOfCentralDirectory(
+    ..._buildEndOfCentralDirectory(
       entryCount: entryCount,
       centralDirectoryLength: records.length,
       centralDirectoryOffset: directoryOffset,
@@ -581,7 +581,7 @@ Uint8List _withRecordTrailers(
 /// A raw-deflate stream (ZIP's DEFLATE method) inflating to exactly [length]
 /// bytes of [block] repeated, zeros by default, fed to the encoder one block
 /// at a time so the inflated form is never resident.
-Uint8List _rawDeflateOf(int length, {Uint8List? block}) {
+Uint8List _buildRawDeflate(int length, {Uint8List? block}) {
   final Uint8List unit = block ?? Uint8List(_oneMib);
   final RawZLibFilter filter = RawZLibFilter.deflateFilter(raw: true);
   final BytesBuilder out = BytesBuilder(copy: false);
@@ -616,7 +616,8 @@ _CraftedZipEntry _deflateEntry(
 }
 
 /// An entry that declares [declaredUncompressedSize] and stores nothing.
-_CraftedZipEntry _declaringEntry(String name, int declaredUncompressedSize) {
+_CraftedZipEntry _buildDeclaringEntry(
+    String name, int declaredUncompressedSize) {
   return _CraftedZipEntry(
     name: name,
     method: _storeMethod,
@@ -759,7 +760,7 @@ void main() {
     test(
         'TC-LIM-57 [Scenario]: bytes past 512 MiB open, and their entries '
         'read within the limits', () async {
-      final Uint8List bytes = _afterGap(book, _largeFileLength);
+      final Uint8List bytes = _prependGap(book, _largeFileLength);
       expect(bytes.length, greaterThan(_largeFileLength));
 
       final EpubBookRef bookRef =
@@ -785,7 +786,7 @@ void main() {
       File(path).openSync(mode: FileMode.write)
         ..truncateSync(_largeFileLength)
         ..setPositionSync(_largeFileLength)
-        ..writeFromSync(_movedTo(book, _largeFileLength))
+        ..writeFromSync(_moveTo(book, _largeFileLength))
         ..closeSync();
       expect(File(path).lengthSync(), greaterThan(_largeFileLength));
 
@@ -829,7 +830,7 @@ void main() {
   group('the central directory, however many entries', () {
     /// A readable book with [count] more entries, each `NGE-SEED-<i>.txt`
     /// holding `NGE-SEED-<i>`.
-    Uint8List bookWith(int count) => _craftBook(
+    Uint8List buildBookWith(int count) => _craftBook(
           chapter:
               _CraftedZipEntry.stored(_chapterPath, utf8.encode(_chapterXhtml)),
           extra: <_CraftedZipEntry>[
@@ -848,10 +849,10 @@ void main() {
       _chapterPath,
     };
 
-    /// The last of the 50 entries `bookWith(50)` adds, read from [zip] once
+    /// The last of the 50 entries `buildBookWith(50)` adds, read from [zip] once
     /// it is open: found only by a pass over the directory that reads every
     /// record before it.
-    Future<List<int>?> lastOf(List<int> zip) async =>
+    Future<List<int>?> readLastEntry(List<int> zip) async =>
         (await reader.openBook(zip, maxEntryBytes: _maxEntryBytes))
             .readEntry('NGE-SEED-49.txt');
 
@@ -864,8 +865,8 @@ void main() {
     test(
         'TC-LIM-59 [Scenario]: a book of 10,000 entries opens, and an entry '
         'of them reads', () async {
-      final EpubBookRef bookRef = await reader.openBook(bookWith(_manyEntries),
-          maxEntryBytes: _maxEntryBytes);
+      final EpubBookRef bookRef = await reader
+          .openBook(buildBookWith(_manyEntries), maxEntryBytes: _maxEntryBytes);
 
       expect(bookRef.knownEntrySizes.keys, unorderedEquals(ownEntries));
       expect(await read(bookRef, 'NGE-SEED-7777.txt'),
@@ -877,14 +878,14 @@ void main() {
     test(
         'TC-LIM-25 [Error guessing]: every record is read, whatever count the '
         'end record claims', () async {
-      final Uint8List zip = bookWith(50);
+      final Uint8List zip = buildBookWith(50);
       ByteData.sublistView(zip)
         ..setUint16(
             zip.length - _endOfCentralDirectoryLength + 8, 1, Endian.little)
         ..setUint16(
             zip.length - _endOfCentralDirectoryLength + 10, 1, Endian.little);
 
-      expect(await lastOf(zip), utf8.encode('NGE-SEED-49'));
+      expect(await readLastEntry(zip), utf8.encode('NGE-SEED-49'));
     });
 
     // TC-LIM-26 [Equivalence partitioning]: a zip64 end record moves the
@@ -892,7 +893,7 @@ void main() {
     // follows it there.
     test('TC-LIM-26 [EP]: behind a zip64 end record, every record is read',
         () async {
-      expect(await lastOf(_withZip64EndRecord(bookWith(50))),
+      expect(await readLastEntry(_addZip64EndRecord(buildBookWith(50))),
           utf8.encode('NGE-SEED-49'));
     });
 
@@ -902,11 +903,11 @@ void main() {
     test(
         'TC-LIM-27 [Error guessing]: a zip64 marker with no zip64 record '
         'still has every record read', () async {
-      final Uint8List zip = bookWith(50);
+      final Uint8List zip = buildBookWith(50);
       ByteData.sublistView(zip).setUint16(
           zip.length - _endOfCentralDirectoryLength + 8, 0xFFFF, Endian.little);
 
-      expect(await lastOf(zip), utf8.encode('NGE-SEED-49'));
+      expect(await readLastEntry(zip), utf8.encode('NGE-SEED-49'));
     });
 
     // TC-LIM-28 [Error guessing]: bytes with no end record have no directory
@@ -931,7 +932,8 @@ void main() {
         'TC-LIM-29 [Error guessing]: records with extra fields and comments '
         'are each read', () async {
       final EpubBookRef bookRef = await reader.openBook(
-          _withRecordTrailers(bookWith(50), extraLength: 4, commentLength: 3),
+          _addRecordTrailers(buildBookWith(50),
+              extraLength: 4, commentLength: 3),
           maxEntryBytes: _maxEntryBytes);
 
       expect(bookRef.knownEntrySizes.keys, unorderedEquals(ownEntries));
@@ -950,11 +952,11 @@ void main() {
         :int directoryOffset,
         :int directoryLength,
         :int entryCount
-      ) = _bodyAt(bookWith(50), _endOfCentralDirectoryLength);
+      ) = _relocateBody(buildBookWith(50), _endOfCentralDirectoryLength);
 
       expect(
-          await lastOf(<int>[
-            ..._endOfCentralDirectory(
+          await readLastEntry(<int>[
+            ..._buildEndOfCentralDirectory(
               entryCount: entryCount,
               centralDirectoryLength: directoryLength,
               centralDirectoryOffset: directoryOffset,
@@ -970,16 +972,16 @@ void main() {
     test(
         'TC-LIM-66 [Boundary]: a central directory at offset 0 has every '
         'record read', () async {
-      final Uint8List zip = bookWith(50);
-      final int directoryLength = _bodyAt(zip, 0).directoryLength;
-      final _ZipBody moved = _bodyAt(zip, directoryLength);
+      final Uint8List zip = buildBookWith(50);
+      final int directoryLength = _relocateBody(zip, 0).directoryLength;
+      final _ZipBody moved = _relocateBody(zip, directoryLength);
       final int localsLength = moved.directoryOffset - directoryLength;
 
       expect(
-          await lastOf(<int>[
+          await readLastEntry(<int>[
             ...moved.body.sublist(localsLength),
             ...moved.body.sublist(0, localsLength),
-            ..._endOfCentralDirectory(
+            ..._buildEndOfCentralDirectory(
               entryCount: moved.entryCount,
               centralDirectoryLength: directoryLength,
               centralDirectoryOffset: 0,
@@ -1001,7 +1003,7 @@ void main() {
         :int directoryOffset,
         :int directoryLength,
         :int entryCount
-      ) = _bodyAt(bookWith(50), headLength);
+      ) = _relocateBody(buildBookWith(50), headLength);
       final ByteData head = ByteData(headLength)
         ..setUint32(0, 0x07064b50, Endian.little)
         ..setUint64(8, zip64Record, Endian.little)
@@ -1019,7 +1021,7 @@ void main() {
         ..setUint64(zip64Record + 40, directoryLength, Endian.little)
         ..setUint64(zip64Record + 48, directoryOffset, Endian.little);
 
-      expect(await lastOf(<int>[...head.buffer.asUint8List(), ...body]),
+      expect(await readLastEntry(<int>[...head.buffer.asUint8List(), ...body]),
           utf8.encode('NGE-SEED-49'));
     });
 
@@ -1035,7 +1037,7 @@ void main() {
         :int directoryOffset,
         :int directoryLength,
         :int entryCount
-      ) = _bodyAt(bookWith(50), zip64RecordLength);
+      ) = _relocateBody(buildBookWith(50), zip64RecordLength);
       final ByteData zip64Record = ByteData(zip64RecordLength)
         ..setUint32(0, 0x06064b50, Endian.little)
         ..setUint64(4, zip64RecordLength - 12, Endian.little)
@@ -1055,7 +1057,7 @@ void main() {
         ..setUint32(20 + 16, 0xFFFFFFFF, Endian.little);
 
       expect(
-          await lastOf(<int>[
+          await readLastEntry(<int>[
             ...zip64Record.buffer.asUint8List(),
             ...body,
             ...tail.buffer.asUint8List(),
@@ -1070,20 +1072,20 @@ void main() {
     final Map<String, Uint8List Function(Uint8List)> zip64ByMarker =
         <String, Uint8List Function(Uint8List)>{
       'disk': (Uint8List zip) =>
-          _withZip64EndRecord(zip, diskEntries: 0, size: 0, offset: 0),
+          _addZip64EndRecord(zip, diskEntries: 0, size: 0, offset: 0),
       'entry count': (Uint8List zip) =>
-          _withZip64EndRecord(zip, disk: 0, size: 0, offset: 0),
+          _addZip64EndRecord(zip, disk: 0, size: 0, offset: 0),
       'size': (Uint8List zip) =>
-          _withZip64EndRecord(zip, disk: 0, diskEntries: 0, offset: 0),
+          _addZip64EndRecord(zip, disk: 0, diskEntries: 0, offset: 0),
       'offset': (Uint8List zip) =>
-          _withZip64EndRecord(zip, disk: 0, diskEntries: 0, size: 0),
+          _addZip64EndRecord(zip, disk: 0, diskEntries: 0, size: 0),
     };
     for (final MapEntry<String, Uint8List Function(Uint8List)> marker
         in zip64ByMarker.entries) {
       test(
           'TC-LIM-32 [EP]: an end record whose ${marker.key} alone marks '
           'zip64 has the zip64 record read', () async {
-        expect(await lastOf(marker.value(bookWith(50))),
+        expect(await readLastEntry(marker.value(buildBookWith(50))),
             utf8.encode('NGE-SEED-49'));
       });
     }
@@ -1105,7 +1107,7 @@ void main() {
 
     /// A readable book whose manifest also lists [listed], which reading it
     /// whole reads with the rest.
-    Uint8List bookListing(List<_CraftedZipEntry> listed) => _craftBook(
+    Uint8List buildBookListing(List<_CraftedZipEntry> listed) => _craftBook(
           chapter:
               _CraftedZipEntry.stored(_chapterPath, utf8.encode(_chapterXhtml)),
           listed: listed,
@@ -1121,7 +1123,7 @@ void main() {
 
     setUpAll(() async {
       final EpubBookRef opened = await reader.openBook(
-          bookListing(<_CraftedZipEntry>[
+          buildBookListing(<_CraftedZipEntry>[
             for (final String name in <String>['half', 'rest', 'one'])
               _CraftedZipEntry.stored('OEBPS/$name.bin', const <int>[]),
           ]),
@@ -1137,14 +1139,14 @@ void main() {
         readWhole += (await read(opened, name))!.length;
       }
       restLength = _maxTotalBytes - _maxEntryBytes - readWhole;
-      restDeflated = _rawDeflateOf(restLength);
+      restDeflated = _buildRawDeflate(restLength);
     });
 
     /// A book listing entries that, read whole with the book's own
     /// documents, inflate to exactly the whole-archive limit, or with
     /// [oneMore] one byte more.
-    Uint8List filledToTheLimit({required bool oneMore}) =>
-        bookListing(<_CraftedZipEntry>[
+    Uint8List buildFilledToTheLimit({required bool oneMore}) =>
+        buildBookListing(<_CraftedZipEntry>[
           _deflateEntry('OEBPS/half.bin', _deflateToEntryLimit,
               declaredUncompressedSize: _maxEntryBytes),
           _deflateEntry('OEBPS/rest.bin', restDeflated,
@@ -1165,7 +1167,7 @@ void main() {
         chapter:
             _CraftedZipEntry.stored(_chapterPath, utf8.encode(_chapterXhtml)),
         extra: <_CraftedZipEntry>[
-          _deflateEntry('OEBPS/film.bin', _rawDeflateOf(300 * _oneMib),
+          _deflateEntry('OEBPS/film.bin', _buildRawDeflate(300 * _oneMib),
               declaredUncompressedSize: 300 * _oneMib),
         ],
       );
@@ -1187,7 +1189,7 @@ void main() {
     // a ref and through a book read whole that lists it.
     test('TC-LIM-60 [Scenario]: with no limit, an entry of 300 MiB reads whole',
         () async {
-      final Uint8List film = _rawDeflateOf(300 * _oneMib);
+      final Uint8List film = _buildRawDeflate(300 * _oneMib);
       final EpubBookRef bookRef = await reader.openBook(
           _craftBook(
             chapter: _CraftedZipEntry.stored(
@@ -1201,7 +1203,7 @@ void main() {
       expect(await read(bookRef, 'OEBPS/film.bin'), hasLength(300 * _oneMib));
 
       final EpubBook book = await reader.readBook(
-          bookListing(<_CraftedZipEntry>[
+          buildBookListing(<_CraftedZipEntry>[
             _deflateEntry('OEBPS/film.bin', film,
                 declaredUncompressedSize: 1024),
           ]),
@@ -1231,7 +1233,7 @@ void main() {
         name: 'OEBPS/big.bin',
         method: _deflateMethod,
         declaredUncompressedSize: 0,
-        payload: _rawDeflateOf(1, block: Uint8List.fromList(<int>[0x4E])),
+        payload: _buildRawDeflate(1, block: Uint8List.fromList(<int>[0x4E])),
         zip64UncompressedSize: 1 << 40,
       ),
     };
@@ -1292,7 +1294,7 @@ void main() {
         'and read as what they hold', () async {
       final EpubBookRef bookRef = await openWith(<_CraftedZipEntry>[
         for (int i = 0; i < 3; i++)
-          _declaringEntry('part$i.bin', 200 * _oneMib),
+          _buildDeclaringEntry('part$i.bin', 200 * _oneMib),
       ]);
 
       for (int i = 0; i < 3; i++) {
@@ -1337,7 +1339,7 @@ void main() {
     test(
         'TC-LIM-14 [Error guessing]: a zeros bomb opens, and is refused when '
         'it is read', () async {
-      final Uint8List bomb = _rawDeflateOf(2 * _maxEntryBytes);
+      final Uint8List bomb = _buildRawDeflate(2 * _maxEntryBytes);
       expect(bomb.length, lessThan(_oneMib));
       final Uint8List book = _craftBook(
           chapter: _deflateEntry(_chapterPath, bomb,
@@ -1383,14 +1385,14 @@ void main() {
         'TC-LIM-16 [Boundary]: a book read whole inflating to exactly the '
         'total limit is read, an entry read twice counted once', () async {
       final EpubBook book = await reader.readBook(
-          filledToTheLimit(oneMore: false),
+          buildFilledToTheLimit(oneMore: false),
           maxEntryBytes: _maxEntryBytes,
           maxTotalBytes: _maxTotalBytes);
 
-      List<int> contentOf(String name) =>
+      List<int> readContent(String name) =>
           (book.content.allFiles[name]! as EpubByteContentFile).content;
-      expect(contentOf('half.bin'), hasLength(_maxEntryBytes));
-      expect(contentOf('rest.bin'), hasLength(restLength));
+      expect(readContent('half.bin'), hasLength(_maxEntryBytes));
+      expect(readContent('rest.bin'), hasLength(restLength));
       expect(book.chapters.single.htmlContent, _chapterXhtml);
     });
 
@@ -1419,7 +1421,7 @@ void main() {
     test(
         'TC-LIM-18 [Boundary]: a book read whole inflating one byte past the '
         'total limit is refused; as a ref, each entry reads', () async {
-      final Uint8List book = filledToTheLimit(oneMore: true);
+      final Uint8List book = buildFilledToTheLimit(oneMore: true);
       final Directory scratch =
           Directory.systemTemp.createTempSync('nge_seed_total_');
       addTearDown(() => scratch.deleteSync(recursive: true));
@@ -1449,15 +1451,15 @@ void main() {
         'TC-LIM-65 [Scenario]: with no limits, a book read whole past 512 MiB '
         'reads', () async {
       final EpubBook book = await reader.readBook(
-          filledToTheLimit(oneMore: true),
+          buildFilledToTheLimit(oneMore: true),
           maxEntryBytes: null,
           maxTotalBytes: null);
 
-      List<int> contentOf(String name) =>
+      List<int> readContent(String name) =>
           (book.content.allFiles[name]! as EpubByteContentFile).content;
-      expect(contentOf('half.bin'), hasLength(_maxEntryBytes));
-      expect(contentOf('rest.bin'), hasLength(restLength));
-      expect(contentOf('one.bin'), <int>[0x4E]);
+      expect(readContent('half.bin'), hasLength(_maxEntryBytes));
+      expect(readContent('rest.bin'), hasLength(restLength));
+      expect(readContent('one.bin'), <int>[0x4E]);
     });
 
     // TC-LIM-55 [Boundary]: reading a book whole holds each entry to the
@@ -1469,7 +1471,7 @@ void main() {
         'the per-entry limit is refused', () async {
       expect(
           reader.readBook(
-              bookListing(<_CraftedZipEntry>[
+              buildBookListing(<_CraftedZipEntry>[
                 _deflateEntry('OEBPS/over.bin', _deflateOneOverEntryLimit,
                     declaredUncompressedSize: _maxEntryBytes + 1),
               ]),
@@ -1487,7 +1489,7 @@ void main() {
     /// image's end, which decoders ignore. `OEBPS/unlisted.bin`, which its
     /// manifest leaves out, holds one byte more. Its own documents stay
     /// under [limit].
-    Uint8List bookOf(int length) => buildEpubArchive(
+    Uint8List buildBookOf(int length) => buildEpubArchive(
           opfPath: 'OEBPS/content.opf',
           textEntries: <String, String>{
             'OEBPS/content.opf': '<?xml version="1.0" encoding="UTF-8"?>'
@@ -1527,7 +1529,7 @@ void main() {
 
     /// Every read an [EpubBookRef] makes of its chapter and its cover, and
     /// of an entry its manifest leaves out.
-    Map<String, Future<Object?> Function(EpubBookRef)> readsOf() =>
+    Map<String, Future<Object?> Function(EpubBookRef)> listReads() =>
         <String, Future<Object?> Function(EpubBookRef)>{
           'readContentAsText': (EpubBookRef bookRef) =>
               bookRef.content.html['chapter1.xhtml']!.readContentAsText(),
@@ -1572,7 +1574,7 @@ void main() {
 
     /// The book [bytes] opened from its bytes and from a file, each entry
     /// held to [maxEntryBytes].
-    Future<List<EpubBookRef>> openedBothWays(
+    Future<List<EpubBookRef>> openBothWays(
         Uint8List bytes, int? maxEntryBytes) async {
       final String path = '${tempDir.path}/book.epub';
       File(path).writeAsBytesSync(bytes);
@@ -1588,16 +1590,16 @@ void main() {
     // own documents less, so the book opens and every read of either is
     // refused; held to twice the size instead, each reads.
     for (final MapEntry<String, Future<Object?> Function(EpubBookRef)> read
-        in readsOf().entries) {
+        in listReads().entries) {
       test(
           'TC-LIM-61 [EP]: ${read.key} is held to the maxEntryBytes the book '
           'was opened with', () async {
         for (final EpubBookRef bookRef
-            in await openedBothWays(bookOf(limit), limit)) {
+            in await openBothWays(buildBookOf(limit), limit)) {
           await expectLater(read.value(bookRef), _throwsTooLarge);
         }
         for (final EpubBookRef bookRef
-            in await openedBothWays(bookOf(limit), 4 * limit)) {
+            in await openBothWays(buildBookOf(limit), 4 * limit)) {
           expect(await read.value(bookRef), isNotNull);
         }
       });
@@ -1608,9 +1610,10 @@ void main() {
     test('TC-LIM-62 [Boundary]: a limit of 0 refuses every entry with bytes',
         () async {
       await expectLater(
-          reader.openBook(bookOf(0), maxEntryBytes: 0), _throwsTooLarge);
+          reader.openBook(buildBookOf(0), maxEntryBytes: 0), _throwsTooLarge);
       await expectLater(
-          reader.readBook(bookOf(0), maxEntryBytes: null, maxTotalBytes: 0),
+          reader.readBook(buildBookOf(0),
+              maxEntryBytes: null, maxTotalBytes: 0),
           _throwsTooLarge);
     });
 
@@ -1618,7 +1621,7 @@ void main() {
     // caller's mistake, not the book's: an `ArgumentError`, from every entry
     // point, for either limit.
     test('TC-LIM-63 [EP]: a limit below zero is an argument error', () async {
-      final Uint8List bytes = bookOf(0);
+      final Uint8List bytes = buildBookOf(0);
       final String path = '${tempDir.path}/book.epub';
       File(path).writeAsBytesSync(bytes);
 
@@ -1649,7 +1652,7 @@ void main() {
     test(
         'TC-LIM-64 [EP]: readBook holds its entries to either limit alone, '
         'and to neither when both are null', () async {
-      final Uint8List bytes = bookOf(limit);
+      final Uint8List bytes = buildBookOf(limit);
 
       await expectLater(
           reader.readBook(bytes, maxEntryBytes: limit, maxTotalBytes: null),
@@ -1671,7 +1674,7 @@ void main() {
   });
 
   group('damaged containers', () {
-    List<_CraftedZipEntry> oneEntry() => <_CraftedZipEntry>[
+    List<_CraftedZipEntry> buildOneEntry() => <_CraftedZipEntry>[
           _CraftedZipEntry.stored('NGE-SEED.txt', const <int>[0x4E]),
         ];
 
@@ -1682,7 +1685,7 @@ void main() {
       test(
           'TC-LIM-37 [Error guessing]: a file cut $cut bytes into its end '
           'record fails as a corrupt archive', () {
-        final Uint8List zip = _craftZip(oneEntry());
+        final Uint8List zip = _craftZip(buildOneEntry());
 
         expect(
             reader.openBook(Uint8List.sublistView(zip, 0, zip.length - cut),
@@ -1706,7 +1709,7 @@ void main() {
       test(
           'TC-LIM-45 [Error guessing]: a ZIP whose comment has the end record '
           'signature in its ${comment.key} opens', () {
-        final Uint8List zip = _craftZip(oneEntry());
+        final Uint8List zip = _craftZip(buildOneEntry());
         ByteData.sublistView(zip)
             .setUint16(zip.length - 2, comment.value.length, Endian.little);
 
@@ -1725,9 +1728,9 @@ void main() {
     test(
         'TC-LIM-38 [Boundary]: a central directory placed outside the file '
         'fails as a corrupt archive', () {
-      Uint8List patched(int Function(int length, int offset) sizeOf,
+      Uint8List buildPatchedZip(int Function(int length, int offset) sizeOf,
           {int offsetShift = 0}) {
-        final Uint8List zip = _craftZip(oneEntry());
+        final Uint8List zip = _craftZip(buildOneEntry());
         final ByteData end = ByteData.sublistView(
             zip, zip.length - _endOfCentralDirectoryLength);
         final int offset = end.getUint32(16, Endian.little) + offsetShift;
@@ -1739,22 +1742,24 @@ void main() {
 
       expect(
           reader.openBook(
-              patched((int length, int offset) => 46 + 12, offsetShift: 1000),
+              buildPatchedZip((int length, int offset) => 46 + 12,
+                  offsetShift: 1000),
               maxEntryBytes: _maxEntryBytes),
           _throwsCorrupt);
       expect(
-          reader.openBook(patched((int length, int offset) => length - offset),
+          reader.openBook(
+              buildPatchedZip((int length, int offset) => length - offset),
               maxEntryBytes: _maxEntryBytes),
           _throwsDecodedWithoutContainer);
       expect(
           reader.openBook(
-              patched((int length, int offset) => length - offset + 1),
+              buildPatchedZip((int length, int offset) => length - offset + 1),
               maxEntryBytes: _maxEntryBytes),
           _throwsCorrupt);
 
-      Uint8List zip64With({int? size, int? offset}) {
-        final Uint8List zip = _craftZip(oneEntry());
-        final Uint8List zip64 = _withZip64EndRecord(zip);
+      Uint8List buildZip64With({int? size, int? offset}) {
+        final Uint8List zip = _craftZip(buildOneEntry());
+        final Uint8List zip64 = _addZip64EndRecord(zip);
         final ByteData record = ByteData.sublistView(
             zip64, zip.length - _endOfCentralDirectoryLength);
         if (size != null) {
@@ -1767,10 +1772,12 @@ void main() {
       }
 
       expect(
-          reader.openBook(zip64With(size: -1), maxEntryBytes: _maxEntryBytes),
+          reader.openBook(buildZip64With(size: -1),
+              maxEntryBytes: _maxEntryBytes),
           _throwsCorrupt);
       expect(
-          reader.openBook(zip64With(offset: -1), maxEntryBytes: _maxEntryBytes),
+          reader.openBook(buildZip64With(offset: -1),
+              maxEntryBytes: _maxEntryBytes),
           _throwsCorrupt);
     });
 
@@ -1783,12 +1790,12 @@ void main() {
     test(
         'TC-LIM-39 [Boundary]: a zip64 locator pointing where no zip64 record '
         'fits fails as a corrupt archive', () {
-      Uint8List pointedAt(int Function(int length) recordAt,
+      Uint8List buildZipPointedAt(int Function(int length) recordAt,
           {bool signed = false}) {
-        final Uint8List zip = _craftZip(oneEntry());
+        final Uint8List zip = _craftZip(buildOneEntry());
         final int record = zip.length - _endOfCentralDirectoryLength;
         final ByteData original = ByteData.sublistView(zip, record);
-        final Uint8List zip64 = _withZip64EndRecord(
+        final Uint8List zip64 = _addZip64EndRecord(
           zip,
           diskEntries: original.getUint16(8, Endian.little),
           size: original.getUint32(12, Endian.little),
@@ -1804,19 +1811,20 @@ void main() {
       }
 
       expect(
-          reader.openBook(pointedAt((int length) => length),
+          reader.openBook(buildZipPointedAt((int length) => length),
               maxEntryBytes: _maxEntryBytes),
           _throwsCorrupt);
       expect(
-          reader.openBook(pointedAt((int length) => -1),
+          reader.openBook(buildZipPointedAt((int length) => -1),
               maxEntryBytes: _maxEntryBytes),
           _throwsCorrupt);
       expect(
-          reader.openBook(pointedAt((int length) => length - 55, signed: true),
+          reader.openBook(
+              buildZipPointedAt((int length) => length - 55, signed: true),
               maxEntryBytes: _maxEntryBytes),
           _throwsCorrupt);
       expect(
-          reader.openBook(pointedAt((int length) => length - 56),
+          reader.openBook(buildZipPointedAt((int length) => length - 56),
               maxEntryBytes: _maxEntryBytes),
           _throwsDecodedWithoutContainer);
     });
@@ -1829,8 +1837,8 @@ void main() {
         'record are ignored', () {
       expect(
           reader.openBook(
-              _withDirectoryTail(
-                  _craftZip(oneEntry()), const <int>[0x4E, 0x47, 0x45]),
+              _appendDirectoryTail(
+                  _craftZip(buildOneEntry()), const <int>[0x4E, 0x47, 0x45]),
               maxEntryBytes: _maxEntryBytes),
           _throwsDecodedWithoutContainer);
     });
@@ -1853,7 +1861,7 @@ void main() {
 
         expect(
             reader.openBook(
-                _withDirectoryTail(_craftZip(oneEntry()), <int>[
+                _appendDirectoryTail(_craftZip(buildOneEntry()), <int>[
                   ...signature.buffer.asUint8List(),
                   ...List<int>.filled(tail.key, 0),
                 ]),
@@ -1867,14 +1875,14 @@ void main() {
     const String extraPath = 'OEBPS/extra.bin';
 
     /// A readable book with [extra] added, which nothing in it points at.
-    Uint8List bookWith(_CraftedZipEntry extra) => _craftBook(
+    Uint8List buildBookWith(_CraftedZipEntry extra) => _craftBook(
           chapter:
               _CraftedZipEntry.stored(_chapterPath, utf8.encode(_chapterXhtml)),
           extra: <_CraftedZipEntry>[extra],
         );
 
     /// A read of the entry [name] of [book], opened and not yet read.
-    Future<Future<Uint8List?> Function()> opened(
+    Future<Future<Uint8List?> Function()> prepareRead(
         Uint8List book, String name) async {
       final EpubBookRef bookRef =
           await reader.openBook(book, maxEntryBytes: _maxEntryBytes);
@@ -1889,12 +1897,15 @@ void main() {
         'TC-LIM-53 [Error guessing]: a broken local header the book never '
         'uses fails only its own entry', () async {
       const String strayPath = '__MACOSX/OEBPS/._chapter1.xhtml';
-      final Uint8List book = bookWith(
+      final Uint8List book = buildBookWith(
           _CraftedZipEntry.stored(strayPath, utf8.encode('NGE-SEED-STRAY')));
       ByteData.sublistView(book).setUint32(
-          _localHeaderOf(book, _recordOf(book, strayPath)), 0, Endian.little);
+          _findLocalHeader(book, _findRecord(book, strayPath)),
+          0,
+          Endian.little);
 
-      final Future<Uint8List?> Function() stray = await opened(book, strayPath);
+      final Future<Uint8List?> Function() stray =
+          await prepareRead(book, strayPath);
       expect(
           (await reader.readBook(book,
                   maxEntryBytes: _maxEntryBytes, maxTotalBytes: _maxTotalBytes))
@@ -1912,8 +1923,8 @@ void main() {
     test(
         'TC-LIM-43 [Boundary]: a local header placed where it does not fit '
         'fails its entry when it is read', () async {
-      final Future<Uint8List?> Function() negative = await opened(
-          bookWith(const _CraftedZipEntry(
+      final Future<Uint8List?> Function() negative = await prepareRead(
+          buildBookWith(const _CraftedZipEntry(
             name: extraPath,
             method: _storeMethod,
             declaredUncompressedSize: 0,
@@ -1922,13 +1933,13 @@ void main() {
           extraPath);
       await expectLater(negative(), _throwsCorrupt);
 
-      Uint8List localHeaderAtEnd(int missing) {
+      Uint8List buildLocalHeaderAtEnd(int missing) {
         // The end record given a comment that is an empty local header, less
         // its last [missing] bytes, and the empty entry's record pointing at
         // it. With none missing it is the last place a local header fits;
         // with one, its signature is there but not its whole fixed part.
         final Uint8List zip =
-            bookWith(_CraftedZipEntry.stored(extraPath, const <int>[]));
+            buildBookWith(_CraftedZipEntry.stored(extraPath, const <int>[]));
         final ByteData localHeader = ByteData(_localFileHeaderLength)
           ..setUint32(0, _localFileHeaderSignature, Endian.little)
           ..setUint16(4, 20, Endian.little);
@@ -1941,13 +1952,14 @@ void main() {
           ..setUint16(
               zip.length - 2, _localFileHeaderLength - missing, Endian.little)
           ..setUint32(
-              _recordOf(zip, extraPath) + 42, zip.length, Endian.little);
+              _findRecord(zip, extraPath) + 42, zip.length, Endian.little);
         return file;
       }
 
-      expect(await (await opened(localHeaderAtEnd(0), extraPath))(), isEmpty);
+      expect(await (await prepareRead(buildLocalHeaderAtEnd(0), extraPath))(),
+          isEmpty);
       final Future<Uint8List?> Function() cut =
-          await opened(localHeaderAtEnd(1), extraPath);
+          await prepareRead(buildLocalHeaderAtEnd(1), extraPath);
       await expectLater(cut(), _throwsCorrupt);
     });
 
@@ -1965,10 +1977,10 @@ void main() {
       test(
           'TC-LIM-44 [Error guessing]: a bit-3 entry whose data '
           '${overrun.key} fails when it is read', () async {
-        final Uint8List book =
-            bookWith(_CraftedZipEntry.stored(extraPath, const <int>[0x4E]));
-        final int record = _recordOf(book, extraPath);
-        final int localHeader = _localHeaderOf(book, record);
+        final Uint8List book = buildBookWith(
+            _CraftedZipEntry.stored(extraPath, const <int>[0x4E]));
+        final int record = _findRecord(book, extraPath);
+        final int localHeader = _findLocalHeader(book, record);
         final int data = localHeader +
             _localFileHeaderLength +
             utf8.encode(extraPath).length;
@@ -1979,7 +1991,7 @@ void main() {
               record + 20, book.length - data + overrun.value, Endian.little);
 
         final Future<Uint8List?> Function() extra =
-            await opened(book, extraPath);
+            await prepareRead(book, extraPath);
         await expectLater(extra(), _throwsCorrupt);
       });
     }
@@ -1993,7 +2005,7 @@ void main() {
     test(
         'TC-LIM-54 [Error guessing]: 4096 records sharing one broken 128 KiB '
         'local header open without it being parsed', () {
-      final Uint8List zip = _sharedLocalHeaderZip(4096);
+      final Uint8List zip = _buildSharedLocalHeaderZip(4096);
       ByteData.sublistView(zip).setUint32(0, 0, Endian.little);
 
       expect(reader.openBook(zip, maxEntryBytes: _maxEntryBytes),
@@ -2011,11 +2023,11 @@ void main() {
     test(
         'TC-LIM-33 [Error guessing]: 4096 records sharing one stream are '
         'refused', () {
-      final List<int> stream = _emptyDeflateBlocks(64 * 1024);
+      final List<int> stream = _buildEmptyDeflateBlocks(64 * 1024);
 
       expect(
           reader.openBook(
-              _sharedStreamZip(
+              _buildSharedStreamZip(
                 method: _deflateMethod,
                 payload: stream,
                 compressedSizes: List<int>.filled(4096, stream.length),
@@ -2034,16 +2046,19 @@ void main() {
         'are decoded, one byte more refused', () {
       const List<int> payload = <int>[0x4E, 0x47, 0x45];
       const int dataStart = _localFileHeaderLength + 1;
-      final int length = _sharedStreamZipLength(payload.length, 2);
-      Uint8List zip(int firstSize) => _sharedStreamZip(
+      final int length = _calculateSharedStreamZipLength(payload.length, 2);
+      Uint8List buildZip(int firstSize) => _buildSharedStreamZip(
             method: _storeMethod,
             payload: payload,
             compressedSizes: <int>[firstSize, length - dataStart],
           );
 
-      expect(reader.openBook(zip(dataStart), maxEntryBytes: _maxEntryBytes),
+      expect(
+          reader.openBook(buildZip(dataStart), maxEntryBytes: _maxEntryBytes),
           _throwsDecodedWithoutContainer);
-      expect(reader.openBook(zip(dataStart + 1), maxEntryBytes: _maxEntryBytes),
+      expect(
+          reader.openBook(buildZip(dataStart + 1),
+              maxEntryBytes: _maxEntryBytes),
           _throwsCorrupt);
     });
 
@@ -2060,11 +2075,11 @@ void main() {
       test(
           'TC-LIM-35 [Error guessing]: 4096 records sharing one 4 MiB stream, '
           'each claiming ${size.key} bytes through zip64, are refused', () {
-        final List<int> stream = _emptyDeflateBlocks(4 * 1024 * 1024);
+        final List<int> stream = _buildEmptyDeflateBlocks(4 * 1024 * 1024);
 
         expect(
             reader.openBook(
-                _sharedStreamZip(
+                _buildSharedStreamZip(
                   method: _deflateMethod,
                   payload: stream,
                   compressedSizes: List<int>.filled(4096, 0),
@@ -2083,13 +2098,13 @@ void main() {
     // same zip64 field is not.
     final Map<String, Uint8List Function(int)> zipBySize =
         <String, Uint8List Function(int)>{
-      'compressed': (int size) => _sharedStreamZip(
+      'compressed': (int size) => _buildSharedStreamZip(
             method: _storeMethod,
             payload: const <int>[],
             compressedSizes: const <int>[0],
             zip64CompressedSize: size,
           ),
-      'uncompressed': (int size) => _sharedStreamZip(
+      'uncompressed': (int size) => _buildSharedStreamZip(
             method: _storeMethod,
             payload: const <int>[],
             compressedSizes: const <int>[0],
@@ -2114,14 +2129,14 @@ void main() {
 
     /// A readable book with one entry more, at [strayPath], which nothing
     /// in it points at and opening does not keep.
-    Uint8List bookWith(_CraftedZipEntry stray) => _craftBook(
+    Uint8List buildBookWith(_CraftedZipEntry stray) => _craftBook(
           chapter:
               _CraftedZipEntry.stored(_chapterPath, utf8.encode(_chapterXhtml)),
           extra: <_CraftedZipEntry>[stray],
         );
 
     /// The compressed sizes [zip]'s records declare, added up.
-    int compressedTotal(Uint8List zip) {
+    int sumCompressedSizes(Uint8List zip) {
       final ByteData data = ByteData.sublistView(zip);
       int total = 0;
       for (int record = data.getUint32(
@@ -2154,23 +2169,23 @@ void main() {
       test(
           'TC-LIM-68 [Error guessing]: a record the book does not keep '
           'declaring a ${field.key} size of -1 fails opening', () async {
-        Uint8List zip(int size) {
-          final Uint8List book = bookWith(_CraftedZipEntry(
+        Uint8List buildZip(int size) {
+          final Uint8List book = buildBookWith(_CraftedZipEntry(
             name: strayPath,
             method: _storeMethod,
             declaredUncompressedSize: 0,
             zip64UncompressedSize: size,
           ));
-          field.value(book, _recordOf(book, strayPath));
+          field.value(book, _findRecord(book, strayPath));
           return book;
         }
 
         expect(
-            (await reader.openBook(zip(0), maxEntryBytes: _maxEntryBytes))
+            (await reader.openBook(buildZip(0), maxEntryBytes: _maxEntryBytes))
                 .knownEntrySizes,
             isNot(contains(strayPath)));
         await expectLater(
-            reader.openBook(zip(-1), maxEntryBytes: _maxEntryBytes),
+            reader.openBook(buildZip(-1), maxEntryBytes: _maxEntryBytes),
             _throwsCorrupt);
       });
 
@@ -2182,13 +2197,13 @@ void main() {
       test(
           'TC-LIM-70 [Error guessing]: a record changed after opening to '
           'declare a ${field.key} size of -1 fails when it is found', () async {
-        final Uint8List book = bookWith(const _CraftedZipEntry(
+        final Uint8List book = buildBookWith(const _CraftedZipEntry(
           name: strayPath,
           method: _storeMethod,
           declaredUncompressedSize: 0,
           zip64UncompressedSize: 0,
         ));
-        final int record = _recordOf(book, strayPath);
+        final int record = _findRecord(book, strayPath);
         field.value(book, record);
         final EpubBookRef bookRef =
             await reader.openBook(book, maxEntryBytes: _maxEntryBytes);
@@ -2216,21 +2231,23 @@ void main() {
     test(
         'TC-LIM-69 [Boundary]: a record the book does not keep overlapping '
         'the others fails opening', () async {
-      Uint8List zip(int over) {
-        final Uint8List book =
-            bookWith(_CraftedZipEntry.stored(strayPath, const <int>[0x4E]));
-        final int record = _recordOf(book, strayPath);
+      Uint8List buildZip(int over) {
+        final Uint8List book = buildBookWith(
+            _CraftedZipEntry.stored(strayPath, const <int>[0x4E]));
+        final int record = _findRecord(book, strayPath);
         final ByteData data = ByteData.sublistView(book);
-        final int others =
-            compressedTotal(book) - data.getUint32(record + 20, Endian.little);
+        final int others = sumCompressedSizes(book) -
+            data.getUint32(record + 20, Endian.little);
         data.setUint32(record + 20, book.length - others + over, Endian.little);
         return book;
       }
 
       expect(
-          (await reader.openBook(zip(0), maxEntryBytes: _maxEntryBytes)).title,
+          (await reader.openBook(buildZip(0), maxEntryBytes: _maxEntryBytes))
+              .title,
           'NGE-SEED Limits Book');
-      await expectLater(reader.openBook(zip(1), maxEntryBytes: _maxEntryBytes),
+      await expectLater(
+          reader.openBook(buildZip(1), maxEntryBytes: _maxEntryBytes),
           _throwsCorrupt);
     });
   });
@@ -2253,8 +2270,8 @@ void main() {
           _CraftedZipEntry.stored('OEBPS/dvp.bin', utf8.encode('NGE-SEED-X')),
         ],
       );
-      final int first = _recordOf(book, name);
-      final int later = _recordOf(book, 'OEBPS/dvp.bin');
+      final int first = _findRecord(book, name);
+      final int later = _findRecord(book, 'OEBPS/dvp.bin');
       book.setAll(later + _centralFileHeaderLength, utf8.encode(name));
       ByteData.sublistView(book)
         ..setUint32(later + 20, 8, Endian.little)
@@ -2293,10 +2310,10 @@ void main() {
 
     /// [book] as a list that [change] alters, at the package document's
     /// record, at [record] in [data], once the document has been read.
-    _ChangingBytes changing(
+    _ChangingBytes createChangingBytes(
         Uint8List book, void Function(ByteData data, int record) change) {
       final ByteData data = ByteData.sublistView(book);
-      final int record = _recordOf(book, opfPath);
+      final int record = _findRecord(book, opfPath);
       final int lastByte = data.getUint32(record + 42, Endian.little) +
           _localFileHeaderLength +
           opfPath.length +
@@ -2309,12 +2326,13 @@ void main() {
     /// [book] opened while [change] alters the package document's record.
     Future<EpubBookRef> openChanging(
             Uint8List book, void Function(ByteData data, int record) change) =>
-        reader.openBook(changing(book, change), maxEntryBytes: _maxEntryBytes);
+        reader.openBook(createChangingBytes(book, change),
+            maxEntryBytes: _maxEntryBytes);
 
     /// The bytes [name] stores in [book], as `_craftZip` wrote them.
-    Uint8List storedOf(Uint8List book, String name) {
+    Uint8List readStoredBytes(Uint8List book, String name) {
       final ByteData data = ByteData.sublistView(book);
-      final int record = _recordOf(book, name);
+      final int record = _findRecord(book, name);
       final int start = data.getUint32(record + 42, Endian.little) +
           _localFileHeaderLength +
           utf8.encode(name).length;
@@ -2342,11 +2360,15 @@ void main() {
             'OEBPS/toc.ncx',
             _chapterPath,
           ].fold(
-              0, (int sum, String name) => sum + storedOf(book, name).length) +
+              0,
+              (int sum, String name) =>
+                  sum + readStoredBytes(book, name).length) +
           after.length;
 
-      final EpubBook read = await reader.readBook(changing(build(), change),
-          maxEntryBytes: _maxEntryBytes, maxTotalBytes: total);
+      final EpubBook read = await reader.readBook(
+          createChangingBytes(build(), change),
+          maxEntryBytes: _maxEntryBytes,
+          maxTotalBytes: total);
 
       expect(
           switch (read.content.allFiles['content.opf']) {
@@ -2356,7 +2378,7 @@ void main() {
           },
           after);
       await expectLater(
-          reader.readBook(changing(build(), change),
+          reader.readBook(createChangingBytes(build(), change),
               maxEntryBytes: _maxEntryBytes, maxTotalBytes: total - 1),
           _throwsTooLarge);
     }
@@ -2364,7 +2386,8 @@ void main() {
     test(
         'TC-LIM-72 [Error guessing]: a record moved to another local header '
         'while the book opens is read from there', () async {
-      final int length = storedOf(_craftBook(chapter: chapter), opfPath).length;
+      final int length =
+          readStoredBytes(_craftBook(chapter: chapter), opfPath).length;
       final List<int> moved = List<int>.generate(
           length, (int i) => 'NGE-SEED-MOVED '.codeUnitAt(i % 15));
       final Uint8List book =
@@ -2372,7 +2395,7 @@ void main() {
         _CraftedZipEntry.stored('OEBPS/moved.bin', moved),
       ]);
       final int movedHeader = ByteData.sublistView(book)
-          .getUint32(_recordOf(book, 'OEBPS/moved.bin') + 42, Endian.little);
+          .getUint32(_findRecord(book, 'OEBPS/moved.bin') + 42, Endian.little);
 
       final EpubBookRef bookRef = await openChanging(
           book,
@@ -2390,7 +2413,7 @@ void main() {
         'TC-LIM-72 [Error guessing]: a record that declares another size '
         'while the book opens is known by that size', () async {
       final Uint8List book = _craftBook(chapter: chapter);
-      final Uint8List opf = storedOf(book, opfPath);
+      final Uint8List opf = readStoredBytes(book, opfPath);
 
       final EpubBookRef bookRef = await openChanging(
           book,
@@ -2405,7 +2428,7 @@ void main() {
         'TC-LIM-72 [Error guessing]: a record that stores fewer bytes while '
         'the book opens is read to its new length', () async {
       final Uint8List book = _craftBook(chapter: chapter);
-      final Uint8List opf = storedOf(book, opfPath);
+      final Uint8List opf = readStoredBytes(book, opfPath);
 
       final EpubBookRef bookRef = await openChanging(
           book,
@@ -2419,9 +2442,9 @@ void main() {
     test(
         'TC-LIM-72 [Error guessing]: read whole, a record moved to another '
         'local header while the book opens is read again from there', () async {
-      final int length =
-          storedOf(_craftBook(chapter: chapter, listsItself: true), opfPath)
-              .length;
+      final int length = readStoredBytes(
+              _craftBook(chapter: chapter, listsItself: true), opfPath)
+          .length;
       final List<int> moved = List<int>.generate(
           length, (int i) => 'NGE-SEED-MOVED '.codeUnitAt(i % 15));
       Uint8List build() => _craftBook(
@@ -2432,7 +2455,7 @@ void main() {
               ]);
       final Uint8List book = build();
       final int movedHeader = ByteData.sublistView(book)
-          .getUint32(_recordOf(book, 'OEBPS/moved.bin') + 42, Endian.little);
+          .getUint32(_findRecord(book, 'OEBPS/moved.bin') + 42, Endian.little);
 
       await expectReadAgain(
           build,
@@ -2445,7 +2468,7 @@ void main() {
         'TC-LIM-72 [Error guessing]: read whole, a record that declares '
         'another size while the book opens is read again', () async {
       Uint8List build() => _craftBook(chapter: chapter, listsItself: true);
-      final Uint8List opf = storedOf(build(), opfPath);
+      final Uint8List opf = readStoredBytes(build(), opfPath);
 
       await expectReadAgain(
           build,
@@ -2458,7 +2481,7 @@ void main() {
         'TC-LIM-72 [Error guessing]: read whole, a record that stores fewer '
         'bytes while the book opens is read again to its new length', () async {
       Uint8List build() => _craftBook(chapter: chapter, listsItself: true);
-      final Uint8List opf = storedOf(build(), opfPath);
+      final Uint8List opf = readStoredBytes(build(), opfPath);
 
       await expectReadAgain(
           build,
@@ -2486,9 +2509,9 @@ void main() {
         );
         final ByteData data = ByteData.sublistView(book);
         data.setUint32(
-            _recordOf(book, 'OEBPS/other.bin') + 42,
+            _findRecord(book, 'OEBPS/other.bin') + 42,
             data.getUint32(
-                _recordOf(book, 'OEBPS/first.bin') + 42, Endian.little),
+                _findRecord(book, 'OEBPS/first.bin') + 42, Endian.little),
             Endian.little);
         return book;
       }
@@ -2500,7 +2523,9 @@ void main() {
             'OEBPS/toc.ncx',
             _chapterPath,
           ].fold(
-              0, (int sum, String name) => sum + storedOf(book, name).length) +
+              0,
+              (int sum, String name) =>
+                  sum + readStoredBytes(book, name).length) +
           2 * bytes.length;
 
       final EpubBook read = await reader.readBook(build(),
@@ -2530,8 +2555,8 @@ void main() {
     final Map<String, _CraftedZipEntry> chapterByMethod =
         <String, _CraftedZipEntry>{
       'STORE': _CraftedZipEntry.stored(_chapterPath, chapterBytes),
-      'DEFLATE': _deflateEntry(
-          _chapterPath, _rawDeflateOf(chapterBytes.length, block: chapterBytes),
+      'DEFLATE': _deflateEntry(_chapterPath,
+          _buildRawDeflate(chapterBytes.length, block: chapterBytes),
           declaredUncompressedSize: chapterBytes.length),
     };
     for (final MapEntry<String, _CraftedZipEntry> method
@@ -2614,7 +2639,7 @@ void main() {
       final Uint8List whole = Uint8List.fromList(<int>[
         for (int i = 0; i < 200; i++) ...utf8.encode('NGE-SEED line $i\n'),
       ]);
-      final Uint8List compressed = _rawDeflateOf(whole.length, block: whole);
+      final Uint8List compressed = _buildRawDeflate(whole.length, block: whole);
       final EpubBookRef bookRef = await reader.openBook(
           _craftBook(
             chapter: _deflateEntry(_chapterPath,
@@ -2645,7 +2670,7 @@ void main() {
         final EpubBookRef bookRef = await reader.openBook(
             _craftBook(
               chapter: _deflateEntry(_chapterPath,
-                  _rawDeflateOf(chapterBytes.length, block: chapterBytes),
+                  _buildRawDeflate(chapterBytes.length, block: chapterBytes),
                   declaredUncompressedSize: declared.value),
             ),
             maxEntryBytes: _maxEntryBytes);
@@ -2690,31 +2715,31 @@ void main() {
     /// A final stored deflate block of [length] of the four bytes after it:
     /// the same nine bytes inflate to 2 or 4 bytes as [length] says, so an
     /// entry can be changed in place to inflate to another size.
-    List<int> storedBlock(int length) => <int>[
+    List<int> buildStoredBlock(int length) => <int>[
           0x01, length, 0x00, 0xFF - length, 0xFF, //
           0x4E, 0x47, 0x45, 0x2D, // NGE-
         ];
 
     /// A readable book with one more entry, [later], that nothing in it
     /// points at.
-    Uint8List bookWith(_CraftedZipEntry later) => _craftBook(
+    Uint8List buildBookWith(_CraftedZipEntry later) => _craftBook(
           chapter:
               _CraftedZipEntry.stored(_chapterPath, utf8.encode(_chapterXhtml)),
           extra: <_CraftedZipEntry>[later],
         );
 
-    _CraftedZipEntry deflatedLater(List<int> payload) =>
+    _CraftedZipEntry buildDeflatedLaterEntry(List<int> payload) =>
         _deflateEntry(laterPath, Uint8List.fromList(payload),
             declaredUncompressedSize: 0);
 
     /// [bytes] with [from], which occurs in it once, replaced by [to].
     void replace(Uint8List bytes, List<int> from, List<int> to) {
-      final int at = _indexOf(bytes, from);
-      expect(_indexOf(bytes, from, at + 1), -1);
+      final int at = _findPattern(bytes, from);
+      expect(_findPattern(bytes, from, at + 1), -1);
       bytes.setAll(at, to);
     }
 
-    Future<Uint8List?> later(EpubBookRef bookRef) =>
+    Future<Uint8List?> readLater(EpubBookRef bookRef) =>
         bookRef.readEntry(laterPath);
 
     // TC-LIM-46 [Scenario]: `openBook` reads no entry it does not parse; an
@@ -2723,14 +2748,14 @@ void main() {
     test(
         'TC-LIM-46 [Scenario]: an entry is read from the source when it is '
         'asked for, not when the book is opened', () async {
-      final Uint8List bytes = bookWith(_CraftedZipEntry.stored(
+      final Uint8List bytes = buildBookWith(_CraftedZipEntry.stored(
           laterPath, utf8.encode('NGE-SEED-READ-LATER')));
       final EpubBookRef bookRef =
           await reader.openBook(bytes, maxEntryBytes: _maxEntryBytes);
       replace(bytes, utf8.encode('NGE-SEED-READ-LATER'),
           utf8.encode('NGE-SEED-READ-AGAIN'));
 
-      expect(await later(bookRef), utf8.encode('NGE-SEED-READ-AGAIN'));
+      expect(await readLater(bookRef), utf8.encode('NGE-SEED-READ-AGAIN'));
     });
 
     // TC-LIM-47 [Error guessing]: an entry is inflated only when it is read.
@@ -2739,15 +2764,16 @@ void main() {
     test(
         'TC-LIM-47 [Error guessing]: an entry damaged after opening fails '
         'only when it is read', () async {
-      final Uint8List bytes = bookWith(deflatedLater(storedBlock(4)));
+      final Uint8List bytes =
+          buildBookWith(buildDeflatedLaterEntry(buildStoredBlock(4)));
       final EpubBookRef bookRef =
           await reader.openBook(bytes, maxEntryBytes: _maxEntryBytes);
-      replace(bytes, storedBlock(4), List<int>.filled(9, 0xFF));
+      replace(bytes, buildStoredBlock(4), List<int>.filled(9, 0xFF));
 
       expect(await (await bookRef.getChapters()).single.readHtmlContent(),
           _chapterXhtml);
       await expectLater(
-          later(bookRef), throwsA(isA<EpubCorruptArchiveException>()));
+          readLater(bookRef), throwsA(isA<EpubCorruptArchiveException>()));
     });
 
     // TC-LIM-48 [Scenario]: nothing about an entry's content is recorded
@@ -2757,18 +2783,20 @@ void main() {
     test(
         'TC-LIM-48 [Scenario]: an entry changed after opening to inflate to '
         'fewer or more bytes reads as it now is', () async {
-      final Uint8List shrinking = bookWith(deflatedLater(storedBlock(4)));
+      final Uint8List shrinking =
+          buildBookWith(buildDeflatedLaterEntry(buildStoredBlock(4)));
       final EpubBookRef shrunk =
           await reader.openBook(shrinking, maxEntryBytes: _maxEntryBytes);
-      replace(shrinking, storedBlock(4), storedBlock(2));
+      replace(shrinking, buildStoredBlock(4), buildStoredBlock(2));
 
-      final Uint8List growing = bookWith(deflatedLater(storedBlock(2)));
+      final Uint8List growing =
+          buildBookWith(buildDeflatedLaterEntry(buildStoredBlock(2)));
       final EpubBookRef grown =
           await reader.openBook(growing, maxEntryBytes: _maxEntryBytes);
-      replace(growing, storedBlock(2), storedBlock(4));
+      replace(growing, buildStoredBlock(2), buildStoredBlock(4));
 
-      expect(await later(shrunk), utf8.encode('NG'));
-      expect(await later(grown), utf8.encode('NGE-'));
+      expect(await readLater(shrunk), utf8.encode('NG'));
+      expect(await readLater(grown), utf8.encode('NGE-'));
     });
 
     // TC-LIM-49 [Scenario]: each read of an entry inflates it from the
@@ -2783,23 +2811,25 @@ void main() {
       final Uint8List bytes = _craftBook(
         chapter:
             _CraftedZipEntry.stored(_chapterPath, utf8.encode(_chapterXhtml)),
-        listed: <_CraftedZipEntry>[deflatedLater(storedBlock(4))],
+        listed: <_CraftedZipEntry>[
+          buildDeflatedLaterEntry(buildStoredBlock(4))
+        ],
       );
       final EpubBookRef bookRef =
           await reader.openBook(bytes, maxEntryBytes: _maxEntryBytes);
-      final List<int> first = (await later(bookRef))!;
-      final List<int> second = (await later(bookRef))!;
+      final List<int> first = (await readLater(bookRef))!;
+      final List<int> second = (await readLater(bookRef))!;
       expect(first, utf8.encode('NGE-'));
       expect(second, first);
       expect(second, isNot(same(first)));
 
-      replace(bytes, storedBlock(4), storedBlock(2));
+      replace(bytes, buildStoredBlock(4), buildStoredBlock(2));
       final ArchiveFile entry =
           bookRef.content.allFiles['later.bin']!.getContentFileEntry();
       final OutputStream written = OutputStream();
       entry.writeContent(written);
 
-      expect(await later(bookRef), utf8.encode('NG'));
+      expect(await readLater(bookRef), utf8.encode('NG'));
       expect(entry.content, utf8.encode('NG'));
       expect(written.getBytes(), utf8.encode('NG'));
     });
@@ -2824,7 +2854,8 @@ void main() {
       test(
           'TC-LIM-50 [Error guessing]: a file cut short or removed after '
           'opening fails the reads it breaks', () async {
-        final Uint8List book = bookWith(deflatedLater(storedBlock(4)));
+        final Uint8List book =
+            buildBookWith(buildDeflatedLaterEntry(buildStoredBlock(4)));
         File(path).writeAsBytesSync(book);
         final EpubBookRef cut =
             await reader.openBookFile(path, maxEntryBytes: _maxEntryBytes);
@@ -2833,13 +2864,14 @@ void main() {
           ..closeSync();
 
         await expectLater(
-            later(cut), throwsA(isA<EpubCorruptArchiveException>()));
+            readLater(cut), throwsA(isA<EpubCorruptArchiveException>()));
 
         File(path).writeAsBytesSync(book);
         final EpubBookRef removed =
             await reader.openBookFile(path, maxEntryBytes: _maxEntryBytes);
         File(path).deleteSync();
-        await expectLater(later(removed), throwsA(isA<FileSystemException>()));
+        await expectLater(
+            readLater(removed), throwsA(isA<FileSystemException>()));
       });
 
       // TC-LIM-56 [Scenario]: an entry of a book file is read from the file
@@ -2847,16 +2879,17 @@ void main() {
       test(
           'TC-LIM-56 [Scenario]: an entry of a file read twice is read from '
           'the file as it is then', () async {
-        final Uint8List book = bookWith(deflatedLater(storedBlock(4)));
+        final Uint8List book =
+            buildBookWith(buildDeflatedLaterEntry(buildStoredBlock(4)));
         File(path).writeAsBytesSync(book);
         final EpubBookRef bookRef =
             await reader.openBookFile(path, maxEntryBytes: _maxEntryBytes);
-        expect(await later(bookRef), utf8.encode('NGE-'));
+        expect(await readLater(bookRef), utf8.encode('NGE-'));
 
-        replace(book, storedBlock(4), storedBlock(2));
+        replace(book, buildStoredBlock(4), buildStoredBlock(2));
         File(path).writeAsBytesSync(book);
 
-        expect(await later(bookRef), utf8.encode('NG'));
+        expect(await readLater(bookRef), utf8.encode('NG'));
       });
 
       // TC-LIM-51 [Scenario]: a file is read a window at a time, so headers
@@ -2869,7 +2902,8 @@ void main() {
         final Random random = Random(0x4E47);
         final Uint8List big = Uint8List.fromList(
             List<int>.generate(300 * 1024, (int i) => random.nextInt(256)));
-        final Uint8List zip = bookWith(_CraftedZipEntry.stored(laterPath, big));
+        final Uint8List zip =
+            buildBookWith(_CraftedZipEntry.stored(laterPath, big));
         // A 60,000-byte comment the end record's signature cannot occur in.
         final Uint8List bytes =
             Uint8List.fromList(<int>[...zip, ...List<int>.filled(60000, 0x4E)]);
@@ -2881,7 +2915,7 @@ void main() {
             await reader.openBookFile(path, maxEntryBytes: _maxEntryBytes);
         expect(fromFile,
             await reader.openBook(bytes, maxEntryBytes: _maxEntryBytes));
-        expect(await later(fromFile), big);
+        expect(await readLater(fromFile), big);
         expect(
             await reader.readBookFile(path,
                 maxEntryBytes: _maxEntryBytes, maxTotalBytes: _maxTotalBytes),
@@ -2917,7 +2951,7 @@ void main() {
 }
 
 /// Where [pattern] first occurs in [bytes] from [start]; -1 when it does not.
-int _indexOf(List<int> bytes, List<int> pattern, [int start = 0]) {
+int _findPattern(List<int> bytes, List<int> pattern, [int start = 0]) {
   for (int at = start; at <= bytes.length - pattern.length; at++) {
     if (const ListEquality<int>()
         .equals(bytes.sublist(at, at + pattern.length), pattern)) {

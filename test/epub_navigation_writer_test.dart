@@ -17,7 +17,7 @@ import 'support/epub_fixture.dart';
 
 /// A navigation point linking to [source]; a null [source] is the shape an
 /// EPUB3 `<span>` heading reads as — an entry that links nowhere.
-EpubNavigationPoint _point(
+EpubNavigationPoint _buildPoint(
   String id,
   String playOrder,
   String label,
@@ -32,7 +32,7 @@ EpubNavigationPoint _point(
       childNavigationPoints: children,
     );
 
-EpubNavigation _navigation(
+EpubNavigation _buildNavigation(
   List<EpubNavigationPoint> points, {
   List<String> titles = const <String>['NGE-SEED Navigation'],
   List<EpubNavigationHeadMeta> headMetadata = const <EpubNavigationHeadMeta>[
@@ -54,7 +54,7 @@ String _build(void Function(XmlBuilder builder) write) {
 
 /// Wraps [ncx] in an EPUB2 archive whose spine points at it, so
 /// `EpubReader.readBook` parses it through the production navigation path.
-Uint8List _archiveAround(String ncx) => buildEpubArchive(
+Uint8List _wrapInArchive(String ncx) => buildEpubArchive(
       opfPath: 'OEBPS/content.opf',
       textEntries: <String, String>{
         'OEBPS/content.opf': '<?xml version="1.0" encoding="UTF-8"?>'
@@ -82,8 +82,8 @@ void main() {
     // attributes, namespace, and the three sections in NCX order.
     test('TC-NVW-1 [Scenario]: writes a complete NCX document', () {
       final String ncx = const EpubNavigationWriter()
-          .writeNavigation(_navigation(<EpubNavigationPoint>[
-        _point('np-1', '1', 'NGE-SEED Chapter One', 'chapter1.xhtml'),
+          .writeNavigation(_buildNavigation(<EpubNavigationPoint>[
+        _buildPoint('np-1', '1', 'NGE-SEED Chapter One', 'chapter1.xhtml'),
       ]));
 
       expect(ncx, startsWith('<?xml version="1.0"?>'));
@@ -101,7 +101,7 @@ void main() {
     // NCX carries the book's uid.
     test('TC-NVW-2 [Scenario]: head meta items write content and name', () {
       final String ncx = const EpubNavigationWriter()
-          .writeNavigation(_navigation(<EpubNavigationPoint>[]));
+          .writeNavigation(_buildNavigation(<EpubNavigationPoint>[]));
 
       expect(
           ncx,
@@ -116,9 +116,9 @@ void main() {
         'TC-NVW-3 [Scenario]: each navPoint writes id, playOrder, label and '
         'src', () {
       final String ncx = const EpubNavigationWriter()
-          .writeNavigation(_navigation(<EpubNavigationPoint>[
-        _point('np-1', '1', 'NGE-SEED Chapter One', 'chapter1.xhtml'),
-        _point('np-2', '2', 'NGE-SEED Chapter Two', 'chapter2.xhtml'),
+          .writeNavigation(_buildNavigation(<EpubNavigationPoint>[
+        _buildPoint('np-1', '1', 'NGE-SEED Chapter One', 'chapter1.xhtml'),
+        _buildPoint('np-2', '2', 'NGE-SEED Chapter Two', 'chapter2.xhtml'),
       ]));
 
       expect(
@@ -139,7 +139,7 @@ void main() {
     // both written as empty elements rather than being skipped.
     test('TC-NVW-4 [Boundary]: an empty navigation writes empty sections', () {
       final String ncx = const EpubNavigationWriter().writeNavigation(
-          _navigation(<EpubNavigationPoint>[],
+          _buildNavigation(<EpubNavigationPoint>[],
               titles: <String>[], headMetadata: <EpubNavigationHeadMeta>[]));
 
       expect(ncx, contains('<head/>'));
@@ -153,10 +153,10 @@ void main() {
     // are written as usual.
     test('TC-NVW-8 [Equivalence]: a navPoint with no source is skipped', () {
       final String ncx = const EpubNavigationWriter()
-          .writeNavigation(_navigation(<EpubNavigationPoint>[
-        _point('np-1', '1', 'NGE-SEED Chapter One', 'chapter1.xhtml'),
-        _point('np-heading', '2', 'NGE-SEED Part Heading', null),
-        _point('np-3', '3', 'NGE-SEED Chapter Three', 'chapter3.xhtml'),
+          .writeNavigation(_buildNavigation(<EpubNavigationPoint>[
+        _buildPoint('np-1', '1', 'NGE-SEED Chapter One', 'chapter1.xhtml'),
+        _buildPoint('np-heading', '2', 'NGE-SEED Part Heading', null),
+        _buildPoint('np-3', '3', 'NGE-SEED Chapter Three', 'chapter3.xhtml'),
       ]));
 
       expect(ncx, isNot(contains('np-heading')));
@@ -183,7 +183,7 @@ void main() {
         final String xml = _build((XmlBuilder b) => const EpubNavigationWriter()
             .writeNavigationPoint(
                 b,
-                _point('np-1', '1', 'NGE-SEED Chapter One', ownSource),
+                _buildPoint('np-1', '1', 'NGE-SEED Chapter One', ownSource),
                 'NGE-SEED-given.xhtml'));
 
         expect(
@@ -204,12 +204,12 @@ void main() {
     test(
         'TC-NVW-5 [Scenario]: the written NCX reads back as the same head and '
         'navMap', () async {
-      final EpubNavigation original = _navigation(<EpubNavigationPoint>[
-        _point('np-1', '1', 'NGE-SEED Chapter One', 'chapter1.xhtml'),
+      final EpubNavigation original = _buildNavigation(<EpubNavigationPoint>[
+        _buildPoint('np-1', '1', 'NGE-SEED Chapter One', 'chapter1.xhtml'),
       ]);
 
       final EpubBook book = await const EpubReader().readBook(
-          _archiveAround(
+          _wrapInArchive(
               const EpubNavigationWriter().writeNavigation(original)),
           maxEntryBytes: null,
           maxTotalBytes: null);
@@ -228,14 +228,14 @@ void main() {
     test(
         'TC-NVW-6 [Error guessing]: docTitle is written without its text '
         'wrapper and reads back empty', () async {
-      final EpubNavigation original = _navigation(<EpubNavigationPoint>[],
+      final EpubNavigation original = _buildNavigation(<EpubNavigationPoint>[],
           titles: <String>['NGE-SEED One', 'NGE-SEED Two']);
 
       final String ncx = const EpubNavigationWriter().writeNavigation(original);
 
       expect(ncx, contains('<docTitle>NGE-SEED OneNGE-SEED Two</docTitle>'));
       final EpubBook book = await const EpubReader().readBook(
-          _archiveAround(ncx),
+          _wrapInArchive(ncx),
           maxEntryBytes: null,
           maxTotalBytes: null);
       expect(book.schema.navigation.docTitle.titles, isEmpty);
@@ -245,10 +245,11 @@ void main() {
     // `childNavigationPoints`, so a nested table of contents is flattened to
     // its top level — the sub-chapters are simply gone.
     test('TC-NVW-7 [Error guessing]: nested navPoints are dropped', () async {
-      final EpubNavigation original = _navigation(<EpubNavigationPoint>[
-        _point('np-1', '1', 'NGE-SEED Chapter One', 'chapter1.xhtml',
+      final EpubNavigation original = _buildNavigation(<EpubNavigationPoint>[
+        _buildPoint('np-1', '1', 'NGE-SEED Chapter One', 'chapter1.xhtml',
             children: <EpubNavigationPoint>[
-              _point('np-1-1', '2', 'NGE-SEED Section One', 'chapter1.xhtml'),
+              _buildPoint(
+                  'np-1-1', '2', 'NGE-SEED Section One', 'chapter1.xhtml'),
             ]),
       ]);
 
@@ -256,7 +257,7 @@ void main() {
 
       expect(ncx, isNot(contains('np-1-1')));
       final EpubBook book = await const EpubReader().readBook(
-          _archiveAround(ncx),
+          _wrapInArchive(ncx),
           maxEntryBytes: null,
           maxTotalBytes: null);
       expect(book.chapters.single.subChapters, isEmpty);

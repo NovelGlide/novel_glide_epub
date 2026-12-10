@@ -74,7 +74,7 @@ class ChapterReader {
         _resolveContentDocument(bookRef, contentFileName);
 
     final Map<String, EpubTextContentFileRef> splitSiblings =
-        _splitSiblingsOf(bookRef, contentFileRef.fileName);
+        _findSplitSiblings(bookRef, contentFileRef.fileName);
     return EpubChapterRef(
       epubTextContentFileRef: contentFileRef,
       title: navigationPoint.navigationLabels.first.text,
@@ -160,7 +160,7 @@ class ChapterReader {
   /// Some producers cut one source document into `_split_`-suffixed siblings.
   /// The navigation names only the first, so the chapter carries the rest of
   /// the family with it, in manifest order.
-  Map<String, EpubTextContentFileRef> _splitSiblingsOf(
+  Map<String, EpubTextContentFileRef> _findSplitSiblings(
       EpubBookRef bookRef, String contentFileName) {
     if (!contentFileName.contains('_split_')) {
       return const <String, EpubTextContentFileRef>{};

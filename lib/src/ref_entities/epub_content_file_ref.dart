@@ -66,7 +66,7 @@ abstract class EpubContentFileRef extends Equatable {
   /// `Uint8List` each time. One made with no content throws
   /// [EpubMissingArchiveEntryException].
   Uint8List openContentStream(ArchiveFile contentFileEntry) {
-    final ContentBytes? held = ContentBytes.of(contentFileEntry.content);
+    final ContentBytes? held = ContentBytes.wrap(contentFileEntry.content);
     if (held == null) {
       throw EpubMissingArchiveEntryException(
           'Incorrect EPUB file: content file "$fileName" specified in '

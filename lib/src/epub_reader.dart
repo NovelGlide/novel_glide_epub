@@ -326,8 +326,8 @@ class EpubReader {
       _ArchiveSource source, _EntryReads reads) {
     final _ZipContainerIndex container = _ZipContainerIndex(source, reads);
     int compressedTotal = 0;
-    container._eachRecord((ZipFileHeader record, int fileLength) {
-      final _ArchiveEntry entry = container._entryOf(record);
+    container._visitRecords((ZipFileHeader record, int fileLength) {
+      final _ArchiveEntry entry = container._createEntry(record);
       final int compressed = entry._identity.compressedSize;
       // Compared before adding, so a zip64 size near 2^63 cannot wrap it.
       if (compressed > fileLength - compressedTotal) {
@@ -346,7 +346,7 @@ class EpubReader {
   /// [decode], with a ZIP that fails to decode turned into
   /// [EpubCorruptArchiveException]: `package:archive` reports a malformed
   /// container, and zlib an invalid stream, as a `FormatException`.
-  static T _decodingZip<T>(T Function() decode) {
+  static T _decodeZip<T>(T Function() decode) {
     try {
       return decode();
     } on FormatException catch (error, stackTrace) {
@@ -356,8 +356,8 @@ class EpubReader {
   }
 
   /// The central directory in the unread [input].
-  static InputStreamBase _centralDirectoryOf(InputStream input) {
-    final int end = _endRecordOf(input);
+  static InputStreamBase _readCentralDirectory(InputStream input) {
+    final int end = _findEndRecord(input);
     if (end < 0) {
       throw const EpubCorruptArchiveException(
           'No end-of-central-directory record: the file is not a ZIP.');
@@ -376,7 +376,7 @@ class EpubReader {
         size == 0xffffffff ||
         diskEntries == 0xffff ||
         disk == 0xffff) {
-      final int? record = _zip64EndRecordOf(input, end);
+      final int? record = _findZip64EndRecord(input, end);
       if (record != null) {
         input.position = record + 40;
         size = input.readUint64();
@@ -393,10 +393,10 @@ class EpubReader {
   /// A record's comment follows it and may hold anything, its signature
   /// included; one in the comment's last bytes has no room for a record after
   /// it, so the search starts before it.
-  static int _endRecordOf(InputStream input) {
+  static int _findEndRecord(InputStream input) {
     int end = input.length - _endRecordLength;
     while (end >= 0 &&
-        _uint32At(input, end) != ZipDirectory.eocdLocatorSignature) {
+        _readUint32At(input, end) != ZipDirectory.eocdLocatorSignature) {
       end--;
     }
     return end;
@@ -404,27 +404,28 @@ class EpubReader {
 
   /// Where the zip64 end-of-central-directory record is, when the locator
   /// before the end record at [end] points at one.
-  static int? _zip64EndRecordOf(InputStream input, int end) {
+  static int? _findZip64EndRecord(InputStream input, int end) {
     final int locator = end - ZipDirectory.zip64EocdLocatorSize;
     if (locator < 0 ||
-        _uint32At(input, locator) != ZipDirectory.zip64EocdLocatorSignature) {
+        _readUint32At(input, locator) !=
+            ZipDirectory.zip64EocdLocatorSignature) {
       return null;
     }
     input.position = locator + 8;
     final int record = input.readUint64();
-    return _uint32At(input, record) == ZipDirectory.zip64EocdSignature
+    return _readUint32At(input, record) == ZipDirectory.zip64EocdSignature
         ? record
         : null;
   }
 
-  static int _uint32At(InputStream input, int position) {
+  static int _readUint32At(InputStream input, int position) {
     input.position = position;
     return input.readUint32();
   }
 
   /// A value `ZipFileHeader` reads from every record it is built from, so
   /// one missing is a defect in `package:archive`, not a damaged book.
-  static int _recorded(int? value) => value ?? (throw StateError('Unread'));
+  static int _unwrap(int? value) => value ?? (throw StateError('Unread'));
 
   /// An entry's [raw] bytes, stored or deflated by [method], inflated a
   /// chunk at a time into [_InflatedBytes] made for [declaredSize], as far as
@@ -687,7 +688,7 @@ final class _ArchiveEntry extends ArchiveFile {
 
   /// This entry's bytes, read from [_source] now, as far as [limit] allows,
   /// or to the end when there is none.
-  Uint8List _read(int? limit) => EpubReader._decodingZip(() => _source.read(
+  Uint8List _read(int? limit) => EpubReader._decodeZip(() => _source.read(
         (_BoundedInputStream input) {
           // What `ZipFileHeader.readLocalFileHeader` does, less keeping the
           // parsed header, and the copy of its extra field, in a
@@ -769,13 +770,13 @@ final class _ZipContainerIndex extends ContainerIndex {
     // entry its manifest lists, has the same [_ArchiveEntryKey] as the one
     // this pass makes from the same record, so a book read whole, which keeps
     // what it reads by key, inflates and counts the record once.
-    _eachRecord((ZipFileHeader record, int fileLength) {
-      final String name = _nameOf(record);
+    _visitRecords((ZipFileHeader record, int fileLength) {
+      final String name = _normalizeName(record);
       final String folded = name.toLowerCase();
       if (names.contains(name) ||
           (spellingByFolded.containsKey(folded) &&
               (spellingByFolded[folded] ??= name) == name)) {
-        addFile(_entryOf(record));
+        addFile(_createEntry(record));
       }
     });
   }
@@ -790,9 +791,9 @@ final class _ZipContainerIndex extends ContainerIndex {
   /// that name, as [addFile] keeps the last; null when there is none.
   _ArchiveEntry? _find(String name) {
     _ArchiveEntry? found;
-    _eachRecord((ZipFileHeader record, int fileLength) {
-      if (_nameOf(record) == name) {
-        found = _entryOf(record);
+    _visitRecords((ZipFileHeader record, int fileLength) {
+      if (_normalizeName(record) == name) {
+        found = _createEntry(record);
       }
     });
     final _ArchiveEntry? entry = found;
@@ -812,11 +813,12 @@ final class _ZipContainerIndex extends ContainerIndex {
   /// found here, and its records read with the same public `ZipFileHeader`,
   /// until the directory's bytes run out, whatever count the end record
   /// states.
-  void _eachRecord(void Function(ZipFileHeader record, int fileLength) visit) {
-    EpubReader._decodingZip(() => _source.read((_BoundedInputStream input) {
+  void _visitRecords(
+      void Function(ZipFileHeader record, int fileLength) visit) {
+    EpubReader._decodeZip(() => _source.read((_BoundedInputStream input) {
           final int fileLength = input.length;
           final InputStreamBase directory =
-              EpubReader._centralDirectoryOf(input);
+              EpubReader._readCentralDirectory(input);
           // Fewer than a signature's four bytes left are stray bytes after
           // the last record, not a record cut short.
           while (directory.length >= 4 &&
@@ -833,26 +835,23 @@ final class _ZipContainerIndex extends ContainerIndex {
   /// when [_source] may hold other bytes by then. A zip64 size is read as a
   /// signed 64-bit value, so a record can declare a negative one, which only
   /// a damaged directory does.
-  _ArchiveEntry _entryOf(ZipFileHeader record) {
-    final int compressed = EpubReader._recorded(record.compressedSize);
-    final int declared = EpubReader._recorded(record.uncompressedSize);
+  _ArchiveEntry _createEntry(ZipFileHeader record) {
+    final int compressed = EpubReader._unwrap(record.compressedSize);
+    final int declared = EpubReader._unwrap(record.uncompressedSize);
     if (compressed < 0 || declared < 0) {
       throw EpubCorruptArchiveException('An entry declares a negative size: '
           '$compressed compressed, $declared uncompressed.');
     }
     return _ArchiveEntry(
-        _ArchiveEntryKey(
-            _nameOf(record),
-            EpubReader._recorded(record.localHeaderOffset),
-            compressed,
-            declared),
+        _ArchiveEntryKey(_normalizeName(record),
+            EpubReader._unwrap(record.localHeaderOffset), compressed, declared),
         _source,
         _reads);
   }
 
   /// [record]'s name as an `ArchiveFile` made from it has it: each `\` read
   /// as a `/`.
-  static String _nameOf(ZipFileHeader record) =>
+  static String _normalizeName(ZipFileHeader record) =>
       record.filename.replaceAll(r'\', '/');
 }
 
@@ -860,7 +859,7 @@ final class _ZipContainerIndex extends ContainerIndex {
 /// to [_maxEntryBytes], or to no limit when that is `null`.
 base class _EntryReads {
   _EntryReads(int? maxEntryBytes)
-      : _maxEntryBytes = _checked(maxEntryBytes, 'maxEntryBytes');
+      : _maxEntryBytes = _validateLimit(maxEntryBytes, 'maxEntryBytes');
 
   final int? _maxEntryBytes;
 
@@ -869,14 +868,14 @@ base class _EntryReads {
   /// [entry]'s bytes, inflated anew and held to [maxBytes] as well, when it
   /// is given.
   Uint8List readAtMost(_ArchiveEntry entry, int? maxBytes) =>
-      entry._read(_tighter(_maxEntryBytes, maxBytes));
+      entry._read(_pickTighter(_maxEntryBytes, maxBytes));
 
   /// [limit], refused as a caller's mistake when it is below zero.
-  static int? _checked(int? limit, String name) =>
+  static int? _validateLimit(int? limit, String name) =>
       limit == null ? null : RangeError.checkNotNegative(limit, name);
 
   /// The tighter of two limits, either of which may be none.
-  static int? _tighter(int? limit, int? other) {
+  static int? _pickTighter(int? limit, int? other) {
     if (limit == null) {
       return other;
     }
@@ -894,7 +893,8 @@ base class _EntryReads {
 /// with it.
 final class _BookEntryReads extends _EntryReads {
   _BookEntryReads(super.maxEntryBytes, int? maxTotalBytes)
-      : _maxTotalBytes = _EntryReads._checked(maxTotalBytes, 'maxTotalBytes');
+      : _maxTotalBytes =
+            _EntryReads._validateLimit(maxTotalBytes, 'maxTotalBytes');
 
   final int? _maxTotalBytes;
   final Map<_ArchiveEntryKey, Uint8List> _bytesByEntry =
@@ -903,7 +903,7 @@ final class _BookEntryReads extends _EntryReads {
 
   @override
   Uint8List read(_ArchiveEntry entry) =>
-      _bytesByEntry[entry._identity] ??= _counted(entry._read(_limitNow));
+      _bytesByEntry[entry._identity] ??= _countBytes(entry._read(_limitNow));
 
   /// What the next read may inflate to: the tighter of the two limits, the
   /// total's being what it has left; `null` when there is neither.
@@ -912,10 +912,10 @@ final class _BookEntryReads extends _EntryReads {
       null => null,
       final int total => total - _total,
     };
-    return _EntryReads._tighter(_maxEntryBytes, totalLeft);
+    return _EntryReads._pickTighter(_maxEntryBytes, totalLeft);
   }
 
-  Uint8List _counted(Uint8List bytes) {
+  Uint8List _countBytes(Uint8List bytes) {
     _total += bytes.length;
     return bytes;
   }

@@ -21,7 +21,7 @@ import 'package:vm_service/vm_service_io.dart';
 import 'support/epub_fixture.dart';
 
 /// A one-chapter book whose cover image is flagged in its manifest.
-Uint8List _bookWithCover() => buildEpubArchive(
+Uint8List _buildBookWithCover() => buildEpubArchive(
       opfPath: 'OEBPS/content.opf',
       textEntries: <String, String>{
         'OEBPS/content.opf': '<?xml version="1.0" encoding="UTF-8"?>'
@@ -81,7 +81,7 @@ void main() {
             (IsolateRef isolate) => isolate.name == Isolate.current.debugName)
         .id!;
     bookRef = await const EpubReader()
-        .openBook(_bookWithCover(), maxEntryBytes: null);
+        .openBook(_buildBookWithCover(), maxEntryBytes: null);
   });
 
   tearDownAll(() async {
@@ -90,23 +90,23 @@ void main() {
 
   /// Whether what [read] returns is still alive after it is dropped and a
   /// full collection has run.
-  Future<bool> survives(Future<Object?> Function() read) async {
+  Future<bool> isStillAlive(Future<Object?> Function() read) async {
     final WeakReference<Object> weak = WeakReference<Object>((await read())!);
     await service.getAllocationProfile(isolateId, gc: true);
     return weak.target != null;
   }
 
-  EpubByteContentFileRef cover() => bookRef.content.images['cover.png']!;
+  EpubByteContentFileRef findCover() => bookRef.content.images['cover.png']!;
 
   // TC-RET-1 [Scenario]: the collector is able to tell. An entry
   // `package:archive` decodes keeps its content once read, for as long as
   // the archive lives: the same collection leaves it alive.
   test('TC-RET-1 [Scenario]: content an archive keeps survives a collection',
       () async {
-    final Archive archive = ZipDecoder().decodeBytes(_bookWithCover());
+    final Archive archive = ZipDecoder().decodeBytes(_buildBookWithCover());
 
     expect(
-        await survives(
+        await isStillAlive(
             () async => archive.findFile('OEBPS/cover.png')!.content),
         isTrue);
     expect(archive.findFile('OEBPS/cover.png'), isNotNull);
@@ -120,12 +120,13 @@ void main() {
   // throughout.
   final Map<String, Future<Object?> Function()> reads =
       <String, Future<Object?> Function()>{
-    'readContentAsBytes': () => cover().readContentAsBytes(),
-    'getContentStream': () async => cover().getContentStream(),
+    'readContentAsBytes': () => findCover().readContentAsBytes(),
+    'getContentStream': () async => findCover().getContentStream(),
     'openContentStream': () async =>
-        cover().openContentStream(cover().getContentFileEntry()),
+        findCover().openContentStream(findCover().getContentFileEntry()),
     'readCoverBytes': () => bookRef.readCoverBytes(),
-    'ArchiveFile.content': () async => cover().getContentFileEntry().content,
+    'ArchiveFile.content': () async =>
+        findCover().getContentFileEntry().content,
     'readEntry': () => bookRef.readEntry('OEBPS/cover.png'),
     'readEntry of an unlisted entry': () =>
         bookRef.readEntry('OEBPS/unlisted.bin'),
@@ -135,7 +136,7 @@ void main() {
     test(
         'TC-RET-2 [Scenario]: bytes read by ${read.key} are freed once the '
         'caller drops them', () async {
-      expect(await survives(read.value), isFalse);
+      expect(await isStillAlive(read.value), isFalse);
       expect(bookRef.title, 'NGE-SEED Retention Book');
     });
   }

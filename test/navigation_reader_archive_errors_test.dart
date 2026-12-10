@@ -12,7 +12,7 @@ import 'package:test/test.dart';
 
 import 'support/epub_fixture.dart';
 
-String _opfEpub2({
+String _buildOpfEpub2({
   String spine = '<spine toc="ncx"><itemref idref="ch1"/></spine>',
   String manifestExtra =
       '<item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>',
@@ -32,7 +32,7 @@ String _opfEpub2({
     '$spine'
     '</package>';
 
-String _opfEpub3({
+String _buildOpfEpub3({
   String navItem = '<item id="nav" href="nav.xhtml" '
       'media-type="application/xhtml+xml" properties="nav"/>',
 }) =>
@@ -53,23 +53,23 @@ String _opfEpub3({
 
 /// EPUB2 book whose NCX body is [ncx]; omit [ncx] to leave the declared NCX
 /// entry out of the archive entirely.
-Uint8List _epub2With({
+Uint8List _buildEpub2With({
   String? ncx,
   String? opf,
 }) =>
     buildEpubArchive(
       opfPath: 'OEBPS/content.opf',
       textEntries: <String, String>{
-        'OEBPS/content.opf': opf ?? _opfEpub2(),
+        'OEBPS/content.opf': opf ?? _buildOpfEpub2(),
         if (ncx != null) 'OEBPS/toc.ncx': ncx,
         'OEBPS/chapter1.xhtml': seedXhtml('NGE-SEED-CH1'),
       },
     );
 
-Uint8List _epub3With({String? nav, String? opf}) => buildEpubArchive(
+Uint8List _buildEpub3With({String? nav, String? opf}) => buildEpubArchive(
       opfPath: 'OEBPS/content.opf',
       textEntries: <String, String>{
-        'OEBPS/content.opf': opf ?? _opfEpub3(),
+        'OEBPS/content.opf': opf ?? _buildOpfEpub3(),
         if (nav != null) 'OEBPS/nav.xhtml': nav,
         'OEBPS/chapter1.xhtml': seedXhtml('NGE-SEED-CH1'),
       },
@@ -77,7 +77,7 @@ Uint8List _epub3With({String? nav, String? opf}) => buildEpubArchive(
 
 /// A valid NCX with [omit] removed, so each test differs from a working book
 /// by exactly one element.
-String _ncxWithout(String omit) {
+String _buildNcxWithout(String omit) {
   const Map<String, String> parts = <String, String>{
     'head': '<head>'
         '<meta name="dtb:uid" content="urn:uuid:NGE-SEED-NAV-ERRORS"/>'
@@ -121,9 +121,10 @@ void main() {
       () {
         expect(
           () => const EpubReader().openBook(
-            _epub2With(
-              ncx: _ncxWithout(''),
-              opf: _opfEpub2(spine: '<spine><itemref idref="ch1"/></spine>'),
+            _buildEpub2With(
+              ncx: _buildNcxWithout(''),
+              opf: _buildOpfEpub2(
+                  spine: '<spine><itemref idref="ch1"/></spine>'),
             ),
             maxEntryBytes: null,
           ),
@@ -140,9 +141,9 @@ void main() {
       () {
         expect(
           () => const EpubReader().openBook(
-            _epub2With(
-              ncx: _ncxWithout(''),
-              opf: _opfEpub2(
+            _buildEpub2With(
+              ncx: _buildNcxWithout(''),
+              opf: _buildOpfEpub2(
                 spine: '<spine toc="nge-seed-absent-ncx">'
                     '<itemref idref="ch1"/></spine>',
               ),
@@ -163,7 +164,8 @@ void main() {
       'archive is rejected',
       () {
         expect(
-          () => const EpubReader().openBook(_epub2With(), maxEntryBytes: null),
+          () => const EpubReader()
+              .openBook(_buildEpub2With(), maxEntryBytes: null),
           _throwsMessageContaining('not found in archive'),
         );
       },
@@ -177,7 +179,7 @@ void main() {
       () {
         expect(
           () => const EpubReader().openBook(
-            _epub2With(ncx: '<?xml version="1.0"?><notNcx/>'),
+            _buildEpub2With(ncx: '<?xml version="1.0"?><notNcx/>'),
             maxEntryBytes: null,
           ),
           _throwsMessageContaining('does not contain ncx element'),
@@ -193,9 +195,9 @@ void main() {
       () {
         expect(
           () => const EpubReader().openBook(
-            _epub2With(
-              ncx: _ncxWithout(''),
-              opf: _opfEpub2(
+            _buildEpub2With(
+              ncx: _buildNcxWithout(''),
+              opf: _buildOpfEpub2(
                 spine: '<spine toc=""><itemref idref="ch1"/></spine>',
               ),
             ),
@@ -214,8 +216,8 @@ void main() {
       () {
         expect(
           () => const EpubReader().openBook(
-            _epub2With(
-              ncx: _ncxWithout('').replaceFirst(
+            _buildEpub2With(
+              ncx: _buildNcxWithout('').replaceFirst(
                 'http://www.daisy.org/z3986/2005/ncx/',
                 'urn:nge-seed:not-ncx',
               ),
@@ -241,7 +243,7 @@ void main() {
         () {
           expect(
             () => const EpubReader().openBook(
-                _epub2With(ncx: _ncxWithout(missing.key)),
+                _buildEpub2With(ncx: _buildNcxWithout(missing.key)),
                 maxEntryBytes: null),
             _throwsMessageContaining(missing.value),
           );
@@ -259,9 +261,9 @@ void main() {
       () {
         expect(
           () => const EpubReader().openBook(
-            _epub3With(
+            _buildEpub3With(
               nav: '<html><head/><body><nav><ol/></nav></body></html>',
-              opf: _opfEpub3(
+              opf: _buildOpfEpub3(
                 navItem: '<item id="nav" href="nav.xhtml" '
                     'media-type="application/xhtml+xml"/>',
               ),
@@ -280,7 +282,8 @@ void main() {
       'from the archive is rejected',
       () {
         expect(
-          () => const EpubReader().openBook(_epub3With(), maxEntryBytes: null),
+          () => const EpubReader()
+              .openBook(_buildEpub3With(), maxEntryBytes: null),
           _throwsMessageContaining('not found in archive'),
         );
       },
@@ -293,7 +296,7 @@ void main() {
       () {
         expect(
           () => const EpubReader().openBook(
-            _epub3With(nav: '<html><body><nav><ol/></nav></body></html>'),
+            _buildEpub3With(nav: '<html><body><nav><ol/></nav></body></html>'),
             maxEntryBytes: null,
           ),
           _throwsMessageContaining('does not contain head element'),
@@ -310,7 +313,8 @@ void main() {
       () {
         expect(
           () => const EpubReader().openBook(
-            _epub3With(nav: '<html><head/><body><p>NGE-SEED</p></body></html>'),
+            _buildEpub3With(
+                nav: '<html><head/><body><p>NGE-SEED</p></body></html>'),
             maxEntryBytes: null,
           ),
           _throwsMessageContaining('does not contain nav element'),

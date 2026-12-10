@@ -134,7 +134,7 @@ class NavigationReader {
         epubArchive,
         _pathResolver.combine(contentDirectoryPath,
             _pathResolver.decodeHref(tocManifestItem.href)));
-    final String navBase = _navBaseOf(tocManifestItem.href);
+    final String navBase = _resolveNavBase(tocManifestItem.href);
     final xml.XmlDocument containerDocument =
         xml.XmlDocument.parse(convert.utf8.decode(tocFileEntry.content));
 
@@ -159,7 +159,7 @@ class NavigationReader {
   /// instead would assume the OPF lives inside a content folder - false when
   /// it sits at the archive root, and there the real content folder gets
   /// eaten.
-  String _navBaseOf(String tocManifestItemHref) {
+  String _resolveNavBase(String tocManifestItemHref) {
     final String navDirectory =
         _pathResolver.getDirectoryPath(tocManifestItemHref);
     return navDirectory.isEmpty ? '' : '$navDirectory/';
@@ -188,7 +188,7 @@ class NavigationReader {
   }
 
   /// The children of [parent] whose lower-cased local name is [localName].
-  Iterable<xml.XmlElement> _childrenNamed(
+  Iterable<xml.XmlElement> _findChildrenNamed(
           xml.XmlElement parent, String localName) =>
       parent.children.whereType<xml.XmlElement>().where(
           (xml.XmlElement child) =>
@@ -234,21 +234,22 @@ class NavigationReader {
 
   EpubNavigationDocAuthor readNavigationDocAuthor(
       xml.XmlElement docAuthorNode) {
-    return EpubNavigationDocAuthor(authors: _textsOf(docAuthorNode));
+    return EpubNavigationDocAuthor(authors: _readTexts(docAuthorNode));
   }
 
   EpubNavigationDocTitle readNavigationDocTitle(xml.XmlElement docTitleNode) {
-    return EpubNavigationDocTitle(titles: _textsOf(docTitleNode));
+    return EpubNavigationDocTitle(titles: _readTexts(docTitleNode));
   }
 
   /// The text of every `<text>` child of [node].
-  List<String> _textsOf(xml.XmlElement node) => _childrenNamed(node, 'text')
-      .map((xml.XmlElement textNode) => textNode.innerText)
-      .toUnmodifiableList();
+  List<String> _readTexts(xml.XmlElement node) =>
+      _findChildrenNamed(node, 'text')
+          .map((xml.XmlElement textNode) => textNode.innerText)
+          .toUnmodifiableList();
 
   EpubNavigationHead readNavigationHead(xml.XmlElement headNode) {
     return EpubNavigationHead(
-        metadata: _childrenNamed(headNode, 'meta')
+        metadata: _findChildrenNamed(headNode, 'meta')
             .map(_readNavigationHeadMeta)
             .toUnmodifiableList());
   }
@@ -295,10 +296,10 @@ class NavigationReader {
     return EpubNavigationList(
       id: _attributes.read(navigationListNode, 'id'),
       className: _attributes.read(navigationListNode, 'class'),
-      navigationLabels: _childrenNamed(navigationListNode, 'navlabel')
+      navigationLabels: _findChildrenNamed(navigationListNode, 'navlabel')
           .map(readNavigationLabel)
           .toUnmodifiableList(),
-      navigationTargets: _childrenNamed(navigationListNode, 'navtarget')
+      navigationTargets: _findChildrenNamed(navigationListNode, 'navtarget')
           .map(readNavigationTarget)
           .toUnmodifiableList(),
     );
@@ -306,7 +307,7 @@ class NavigationReader {
 
   EpubNavigationMap readNavigationMap(xml.XmlElement navigationMapNode) {
     return EpubNavigationMap(
-        points: _childrenNamed(navigationMapNode, 'navpoint')
+        points: _findChildrenNamed(navigationMapNode, 'navpoint')
             .map(readNavigationPoint)
             .toUnmodifiableList());
   }
@@ -314,7 +315,7 @@ class NavigationReader {
   EpubNavigationMap readNavigationMapV3(
       xml.XmlElement navigationMapNode, String navBase) {
     return EpubNavigationMap(
-        points: _childrenNamed(navigationMapNode, 'li')
+        points: _findChildrenNamed(navigationMapNode, 'li')
             .map((xml.XmlElement navigationPointNode) =>
                 readNavigationPointV3(navigationPointNode, navBase))
             .toUnmodifiableList());
@@ -334,7 +335,7 @@ class NavigationReader {
   EpubNavigationPageTarget readNavigationPageTarget(
       xml.XmlElement navigationPageTargetNode) {
     final EpubNavigationPageTargetType? type =
-        _pageTargetTypeOf(navigationPageTargetNode);
+        _readPageTargetType(navigationPageTargetNode);
     if (type == EpubNavigationPageTargetType.undefined) {
       throw const EpubMissingValueException(
           'Incorrect EPUB navigation page target: page target type is missing.');
@@ -361,7 +362,7 @@ class NavigationReader {
   /// The page target's `type`, or null when it is absent or names no page
   /// type this parser knows. `undefined` is not an NCX page type; a book that
   /// writes it is refused by the caller.
-  EpubNavigationPageTargetType? _pageTargetTypeOf(
+  EpubNavigationPageTargetType? _readPageTargetType(
       xml.XmlElement navigationPageTargetNode) {
     final String? typeValue =
         _attributes.read(navigationPageTargetNode, 'type');
