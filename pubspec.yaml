@@ -29,7 +29,7 @@ dev_dependencies:
       ref: dart_lints-v0.7.0
   # Mutation testing. A git dependency on a personal toolchain repo, which is
   # unusual for a public package — it is dev-only, so it never reaches anyone
-  # consuming this library, and the alternative is having no mutation gate on
+  # consuming this library, and the alternative is having no mutation check on
   # a parser that reads untrusted files.
   dart_mutants:
     git:
