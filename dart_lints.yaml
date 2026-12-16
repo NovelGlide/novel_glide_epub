@@ -18,6 +18,11 @@ analyzer:
 bundles: [core]
 
 options:
+  # Verbs the built-in list lacks: the archive tests craft zips and deflate
+  # entries.
+  function_verb_naming:
+    extraVerbs: [craft, deflate]
+
   avoid_high_cyclomatic_complexity:
     # Same threshold as the NovelGlide app: Uncle Bob's CRAP threshold, which
     # at 100% coverage collapses to plain cyclomatic complexity, so "CRAP ≤ 8"
