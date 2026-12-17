@@ -31,7 +31,17 @@ jobs:
       # --fatal-infos, lint findings are INFO severity and the step would print
       # them and still exit 0.
       - name: Lint
-        run: dart run dart_lints
+        # A warning fails CI too: the lint itself fails only on errors, and under
+        # GitHub Actions it writes each warning (and info) as a `::warning` or
+        # `::notice` line, so the step fails when it wrote one.
+        shell: bash
+        run: |
+          set -o pipefail
+          dart run dart_lints | tee "$RUNNER_TEMP/lint.log"
+          if grep -qE '^::(warning|notice) ' "$RUNNER_TEMP/lint.log"; then
+            echo '::error::Lint reported warnings. CI fails on warnings as well as errors.'
+            exit 1
+          fi
 
       - name: Verify formatting
         run: dart format --output=none --set-exit-if-changed .
