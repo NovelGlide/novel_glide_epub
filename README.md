@@ -181,6 +181,12 @@ dart test --coverage=coverage
 dart run dart_lints
 ```
 
+CI runs the tests, the lint and a line-coverage printout on every pull
+request; nothing there blocks on a coverage figure. Mutation testing is a
+monthly spot check (`.github/workflows/mutation.yml`, also run by hand): a
+report of the surviving mutants across `lib/`, never a bar a pull request has
+to pass.
+
 **Releasing** is bumping `version:` in `pubspec.yaml`. The push to `main` that
 carries the bump is tagged `v<version>` by `.github/workflows/release-tag.yml`,
 once format, lint and the test suite pass on that commit. Tags are only ever

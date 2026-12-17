@@ -1,0 +1,62 @@
+name: Monthly mutation check
+
+# A spot check, not a bar a pull request has to pass. On pull requests,
+# per-line coverage and mutation testing cost far more CI time than the bugs
+# they found, so they were dropped there; `test.yml` still prints the line
+# coverage on every push and pull request.
+#
+# This runs dart_mutants over every file under lib/, one mutant a line, on the
+# first of each month and on a manual dispatch. It's a report: it never fails
+# because a mutant survived. Read the survivors in the run's log or in the
+# uploaded report, and add a test where a bug would hurt a reader.
+#
+# dart_mutants refuses to run when the pinned release in pubspec.yaml isn't
+# the newest one; the run then fails with the ref to move to. That's the one
+# way this workflow goes red.
+
+on:
+  schedule:
+    - cron: '0 4 1 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mutation
+  cancel-in-progress: true
+
+jobs:
+  mutation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: stable
+      - run: dart pub get
+      - name: Mutants on lib/
+        # dart_mutants exits 1 when a file has a surviving mutant and 2 when
+        # nothing was measured. Survivors are the report, so only 2 (or a
+        # missing report) fails the job.
+        run: |
+          mapfile -t files < <(git ls-files 'lib/*.dart')
+          set +e
+          dart run dart_mutants --test-command "dart test" \
+            --select-by-coverage --workers auto --per-line 1 \
+            --output "$RUNNER_TEMP/mutation.json" "${files[@]}"
+          status=$?
+          set -e
+          if [ "$status" -eq 1 ] && [ -s "$RUNNER_TEMP/mutation.json" ]; then
+            status=0
+          fi
+          exit "$status"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: mutation
+          path: ${{ runner.temp }}/mutation.json
+          if-no-files-found: ignore
