@@ -128,6 +128,8 @@ EpubChapterRef copyChapterRef(
   EpubTextContentFileRef? epubTextContentFileRef,
   String? title,
   String? contentFileName,
+  String? manifestId,
+  int? spineIndex,
   String? anchor,
   List<EpubChapterRef>? subChapters,
   List<EpubTextContentFileRef>? otherTextContentFileRefs,
@@ -138,6 +140,8 @@ EpubChapterRef copyChapterRef(
           epubTextContentFileRef ?? ref.epubTextContentFileRef,
       title: title ?? ref.title,
       contentFileName: contentFileName ?? ref.contentFileName,
+      manifestId: manifestId ?? ref.manifestId,
+      spineIndex: spineIndex ?? ref.spineIndex,
       anchor: anchor ?? ref.anchor,
       subChapters: subChapters ?? ref.subChapters,
       otherTextContentFileRefs:
@@ -878,6 +882,8 @@ void main() {
     for (final String field in <String>[
       'title',
       'contentFileName',
+      'manifestId',
+      'spineIndex',
       'anchor',
       'epubTextContentFileRef',
       'otherTextContentFileRefs',
@@ -894,6 +900,8 @@ void main() {
           'title' => copyChapterRef(first, title: 'NGE-SEED Other'),
           'contentFileName' =>
             copyChapterRef(first, contentFileName: 'NGE-SEED-other.xhtml'),
+          'manifestId' => copyChapterRef(first, manifestId: 'NGE-SEED-id'),
+          'spineIndex' => copyChapterRef(first, spineIndex: 7),
           'anchor' => copyChapterRef(first, anchor: 'NGE-SEED-anchor'),
           'epubTextContentFileRef' =>
             copyChapterRef(first, epubTextContentFileRef: css),
@@ -1045,6 +1053,7 @@ void main() {
         epubTextContentFileRef: partB,
         title: 'NGE-SEED Reversed',
         contentFileName: 'part_split_001.xhtml',
+        manifestId: 'p1',
         otherTextContentFileRefs: <EpubTextContentFileRef>[partA],
         otherContentFileNames: const <String>['part_split_000.xhtml'],
       );
@@ -1070,6 +1079,8 @@ void main() {
         epubTextContentFileRef: bookRef.content.html['chapter1.xhtml']!,
         title: 'NGE-SEED Chapter One',
         contentFileName: 'chapter1.xhtml',
+        manifestId: 'ch1',
+        spineIndex: 0,
       );
 
       expect(bare.anchor, isNull);

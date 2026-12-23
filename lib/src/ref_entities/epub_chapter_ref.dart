@@ -9,6 +9,8 @@ class EpubChapterRef extends Equatable {
     required this.epubTextContentFileRef,
     required this.title,
     required this.contentFileName,
+    required this.manifestId,
+    this.spineIndex,
     this.anchor,
     this.subChapters = const <EpubChapterRef>[],
     this.otherTextContentFileRefs = const <EpubTextContentFileRef>[],
@@ -35,6 +37,14 @@ class EpubChapterRef extends Equatable {
   /// link gave, so it still matches the item the book put in its spine.
   final String contentFileName;
 
+  /// The id of the manifest item [contentFileName] is.
+  final String manifestId;
+
+  /// Where that item sits in `EpubPackage.spineItems`, counted from 0: an EPUB
+  /// CFI names the chapter's file `/6/{(spineIndex + 1) * 2}`. Null when the
+  /// spine leaves it out.
+  final int? spineIndex;
+
   /// The fragment after `#` in the navigation's link; null when it has none.
   final String? anchor;
   final List<EpubChapterRef> subChapters;
@@ -48,6 +58,8 @@ class EpubChapterRef extends Equatable {
         otherTextContentFileRefs,
         title,
         contentFileName,
+        manifestId,
+        spineIndex,
         anchor,
         subChapters,
         otherContentFileNames

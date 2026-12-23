@@ -9,52 +9,35 @@ import '../ref_entities/epub_content_file_ref.dart';
 import '../ref_entities/epub_text_content_file_ref.dart';
 import '../schema/navigation/epub_navigation_point.dart';
 import '../schema/opf/epub_manifest_item.dart';
-import '../schema/opf/epub_package.dart';
-import '../schema/opf/epub_version.dart';
 import '../utils/unmodifiable_iterable.dart';
 import '../utils/zip_path_resolver.dart';
+import 'chapter_source.dart';
 
 class ChapterReader {
   const ChapterReader();
 
-  List<EpubChapterRef> getChapters(EpubBookRef bookRef) {
-    final EpubPackage package = bookRef.schema.package;
-    String ncxDirectory = '';
-    if (package.version == EpubVersion.epub2) {
-      final String? tocId = package.spine.tableOfContents?.toLowerCase();
-      final EpubManifestItem? ncx = package.manifest.items.firstWhereOrNull(
-          (EpubManifestItem item) => item.id.toLowerCase() == tocId);
-      if (ncx != null) {
-        const ZipPathResolver resolver = ZipPathResolver();
-        ncxDirectory = resolver.getDirectoryPath(resolver.decodeHref(ncx.href));
-      }
-    }
-    return getChaptersImpl(
-        bookRef, bookRef.schema.navigation.navMap.points, ncxDirectory);
-  }
+  List<EpubChapterRef> getChapters(EpubBookRef bookRef) => _listChapters(
+      ChapterSource.fromBook(bookRef), bookRef.schema.navigation.navMap.points);
 
-  List<EpubChapterRef> getChaptersImpl(
-      EpubBookRef bookRef, List<EpubNavigationPoint> navigationPoints,
-      [String ncxDirectory = '']) {
+  List<EpubChapterRef> _listChapters(
+      ChapterSource chapterSource, List<EpubNavigationPoint> navigationPoints) {
     final List<EpubChapterRef> result = <EpubChapterRef>[];
     for (EpubNavigationPoint navigationPoint in navigationPoints) {
       // A navigation point with no content source points nowhere, so it is
       // skipped rather than refused.
-      final String? source = navigationPoint.content.source;
-      if (source == null) {
+      final String? link = navigationPoint.content.source;
+      if (link == null) {
         continue;
       }
-      result
-          .add(_readChapterRef(bookRef, navigationPoint, source, ncxDirectory));
+      result.add(_readChapterRef(chapterSource, navigationPoint, link));
     }
     return result;
   }
 
-  EpubChapterRef _readChapterRef(
-      EpubBookRef bookRef,
-      EpubNavigationPoint navigationPoint,
-      String contentSource,
-      String ncxDirectory) {
+  EpubChapterRef _readChapterRef(ChapterSource chapterSource,
+      EpubNavigationPoint navigationPoint, String contentSource) {
+    final EpubBookRef bookRef = chapterSource.bookRef;
+    final String ncxDirectory = chapterSource.ncxDirectory;
     final int anchorCharIndex = contentSource.indexOf('#');
     // The content maps are keyed by decoded name, so the link is decoded too:
     // a navigation may escape a name the manifest writes raw, or the other
@@ -70,8 +53,15 @@ class ChapterReader {
         ? null
         : contentSource.substring(anchorCharIndex + 1);
 
+    final List<EpubManifestItem>? manifestItems =
+        chapterSource.itemsByFileName[contentFileName];
+    if (manifestItems == null) {
+      throw EpubUnresolvedReferenceException(
+          'Incorrect EPUB manifest: item with href = "$contentFileName" is missing.');
+    }
     final EpubTextContentFileRef contentFileRef =
-        _resolveContentDocument(bookRef, contentFileName);
+        _resolveContentDocument(bookRef, manifestItems.first, contentFileName);
+    final String manifestId = manifestItems.last.id;
 
     final Map<String, EpubTextContentFileRef> splitSiblings =
         _findSplitSiblings(bookRef, contentFileRef.fileName);
@@ -80,15 +70,18 @@ class ChapterReader {
       title: navigationPoint.navigationLabels.first.text,
       contentFileName: contentFileName,
       anchor: anchor,
-      subChapters: getChaptersImpl(
-              bookRef, navigationPoint.childNavigationPoints, ncxDirectory)
-          .toUnmodifiableList(),
+      manifestId: manifestId,
+      spineIndex: chapterSource.spineIndexesById[manifestId],
+      subChapters:
+          _listChapters(chapterSource, navigationPoint.childNavigationPoints)
+              .toUnmodifiableList(),
       otherTextContentFileRefs: splitSiblings.values.toUnmodifiableList(),
       otherContentFileNames: splitSiblings.keys.toUnmodifiableList(),
     );
   }
 
-  /// The content document that stands for a link to [contentFileName].
+  /// The content document that stands for a link to [contentFileName], the
+  /// file of the manifest's [item].
   ///
   /// That is the file itself when the manifest declares it a content
   /// document: XHTML, an SVG page, or one of EPUB 2's DTBook and OEB 1
@@ -99,18 +92,10 @@ class ChapterReader {
   /// keeps the name the link gave, so it still names the item the book put in
   /// its spine.
   EpubTextContentFileRef _resolveContentDocument(
-      EpubBookRef bookRef, String contentFileName) {
+      EpubBookRef bookRef, EpubManifestItem item, String contentFileName) {
     final EpubTextContentFileRef? xhtml = bookRef.content.html[contentFileName];
     if (xhtml != null) {
       return xhtml;
-    }
-    final EpubManifestItem? item = bookRef.schema.package.manifest.items
-        .firstWhereOrNull((EpubManifestItem candidate) =>
-            const ZipPathResolver().decodeHref(candidate.href) ==
-            contentFileName);
-    if (item == null) {
-      throw EpubUnresolvedReferenceException(
-          'Incorrect EPUB manifest: item with href = "$contentFileName" is missing.');
     }
     final EpubTextContentFileRef? document =
         _findContentDocumentOnFallbackChain(bookRef, item, <String>{});
