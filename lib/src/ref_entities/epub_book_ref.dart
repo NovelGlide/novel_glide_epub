@@ -7,11 +7,16 @@ import 'package:image/image.dart';
 
 import '../entities/epub_schema.dart';
 import '../epub_exception.dart';
+import '../readers/anchor_reader.dart';
 import '../readers/book_cover_reader.dart';
 import '../readers/chapter_reader.dart';
+import '../schema/opf/epub_manifest_item.dart';
 import '../utils/container_index.dart';
 import '../utils/content_bytes.dart';
+import '../utils/unmodifiable_iterable.dart';
+import '../utils/zip_path_resolver.dart';
 import 'epub_chapter_ref.dart';
+import 'epub_content_file_ref.dart';
 import 'epub_content_ref.dart';
 
 class EpubBookRef extends Equatable {
@@ -129,6 +134,31 @@ class EpubBookRef extends Equatable {
 
   Future<List<EpubChapterRef>> getChapters() async {
     return const ChapterReader().getChapters(this);
+  }
+
+  /// The decoded names of the files the spine lists, in reading order: keys of
+  /// `EpubContentRef.allFiles`.
+  List<String> get spineFileNames => <String>[
+        for (final EpubManifestItem item in schema.package.spineItems)
+          const ZipPathResolver().decodeHref(item.href),
+      ].toUnmodifiableList();
+
+  /// Where each of [anchors] sits in the content document [fileName], a
+  /// decoded name as [EpubChapterRef.contentFileName] is; an
+  /// [EpubChapterRef.anchor] is given as it is. Reads that one file.
+  ///
+  /// A place is the element steps of an EPUB CFI inside the file, from the
+  /// root element down: a parent's nth child element is step `2 * n`, so
+  /// `[4, 10]` is the fifth element in the body, `epubcfi(…!/4/10)`. An
+  /// anchor the file does not hold is left out. The map is empty when the
+  /// manifest lists no such file, or it is not well-formed XML.
+  Future<Map<String, List<int>>> readAnchorSteps(
+      String fileName, Set<String> anchors) async {
+    final EpubContentFileRef? file = content.allFiles[fileName];
+    return file == null
+        ? const <String, List<int>>{}
+        : const AnchorReader()
+            .findSteps(await file.readContentAsText(), anchors);
   }
 
   Future<Image?> readCover() async {

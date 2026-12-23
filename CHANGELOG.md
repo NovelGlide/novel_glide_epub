@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.0
+
+- `EpubChapterRef` says where the chapter sits in the book: `manifestId`, the
+  id of the manifest item its link names, and `spineIndex`, that item's place
+  in the spine. **Breaking:** its constructor requires `manifestId`.
+- `EpubPackage.spineItems` and `EpubBookRef.spineFileNames` list the spine's
+  files in reading order. An entry that names no manifest item is left out.
+- `EpubBookRef.readAnchorSteps` finds where a navigation link's anchors sit
+  inside a content document, as the element steps of an EPUB CFI.
+
 ## 0.3.2
 
 - Resolve EPUB 2 chapter links relative to the directory of the NCX file, as
